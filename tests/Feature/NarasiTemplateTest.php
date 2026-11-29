@@ -16,6 +16,7 @@ use App\Services\External\DosenApiService;
 use App\Services\External\ProdiApiService;
 use App\Services\External\TridharmaApiService;
 use App\Services\JwtService;
+use Database\Seeders\NarasiTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
 use Tests\TestCase;
@@ -92,6 +93,8 @@ class NarasiTemplateTest extends TestCase
             'tahun_target_submit' => 2026,
             'status_project' => 'Draft',
         ]);
+
+        $this->seed(NarasiTemplateSeeder::class);
     }
 
     /**
@@ -102,7 +105,14 @@ class NarasiTemplateTest extends TestCase
         $dosenMock = Mockery::mock(DosenApiService::class);
         $dosenMock->shouldReceive('getAllDosen')->andReturn($dosen);
         $dosenMock->shouldReceive('getRasioDosenMahasiswa')->andReturn($ratio);
-        $dosenMock->shouldReceive('getDtpsProfile')->andReturn(['dosen_tersertifikasi' => 0]);
+        $dosenMock->shouldReceive('getDtpsProfile')->andReturn([
+            'dosen_tersertifikasi' => 0,
+            '_meta' => [
+                'source' => $dosen === [] ? 'fallback' : 'api',
+                'available' => $dosen !== [],
+                'is_simulation' => $dosen === [],
+            ],
+        ]);
         $this->app->instance(DosenApiService::class, $dosenMock);
 
         $prodiMock = Mockery::mock(ProdiApiService::class);
@@ -112,11 +122,28 @@ class NarasiTemplateTest extends TestCase
             'nama_prodi' => 'Teknologi Rekayasa Komputer',
         ]);
         $prodiMock->shouldReceive('getMahasiswaAktifCount')->andReturn(345);
+        $prodiMock->shouldReceive('getMahasiswaAktifSummary')->andReturn([
+            'total_aktif' => 345,
+            '_meta' => ['source' => 'fallback', 'available' => false, 'is_simulation' => true],
+        ]);
         $this->app->instance(ProdiApiService::class, $prodiMock);
 
         $tridharmaMock = Mockery::mock(TridharmaApiService::class);
         $tridharmaMock->shouldReceive('getSummary')->andReturn([
-            '_meta' => ['source' => 'test', 'available' => false],
+            '_meta' => [
+                'source' => 'fallback',
+                'available' => false,
+                'is_simulation' => true,
+                'sources' => [
+                    'penelitian' => ['source' => 'fallback:penelitian', 'available' => false, 'is_simulation' => true],
+                    'pkm' => ['source' => 'fallback:pkm', 'available' => false, 'is_simulation' => true],
+                    'hibah' => ['source' => 'fallback:hibah', 'available' => false, 'is_simulation' => true],
+                    'publikasi' => ['source' => 'fallback:publikasi', 'available' => false, 'is_simulation' => true],
+                    'hki' => ['source' => 'fallback:hki', 'available' => false, 'is_simulation' => true],
+                    'kerjasama' => ['source' => 'fallback:kerjasama', 'available' => false, 'is_simulation' => true],
+                ],
+            ],
+            'penelitian' => ['total_kegiatan' => 42, 'melibatkan_mahasiswa' => 35],
             'kerjasama_dudika_aktif' => 0,
         ]);
         $this->app->instance(TridharmaApiService::class, $tridharmaMock);
@@ -142,9 +169,12 @@ class NarasiTemplateTest extends TestCase
             ->assertJsonPath('data.data_agregasi.jumlah_mahasiswa', 60)
             ->assertJsonPath('data.data_agregasi.rasio_mahasiswa_per_dosen', 20)
             ->assertJsonPath('data.data_lengkap', true)
-            ->assertJsonFragment([
-                'draft_narasi' => 'Dosen pada program studi berjumlah 3, dengan 1 dosen berkualifikasi doktor. Rasio dosen dan mahasiswa adalah 1:20, dengan jumlah mahasiswa sebesar 60.',
-            ]);
+            ->assertJsonPath('data.status_ketersediaan_data', 'Tersedia Lengkap')
+            ->assertJsonPath('data.variabel_pakem.jumlah_mahasiswa', 60)
+            ->assertJsonPath(
+                'data.narasi',
+                'Program Studi Teknologi Rekayasa Komputer memiliki 3 dosen homebase, termasuk 1 dosen berkualifikasi doktor dan 0 dosen tersertifikasi. Data mahasiswa aktif berjumlah 60 dengan rasio mahasiswa per dosen 20.'
+            );
     }
 
     /**
@@ -159,9 +189,9 @@ class NarasiTemplateTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.data_agregasi.jumlah_dosen_homebase', 0)
             ->assertJsonPath('data.data_lengkap', false)
-            ->assertJsonFragment([
-                'draft_narasi' => 'Dosen pada program studi berjumlah 0, dengan 0 dosen berkualifikasi doktor. Rasio dosen dan mahasiswa adalah 1:[belum tersedia], dengan jumlah mahasiswa sebesar 345.',
-            ]);
+            ->assertJsonPath('data.status_ketersediaan_data', 'Data simulasi - belum terverifikasi')
+            ->assertJsonPath('data.is_simulasi', true)
+            ->assertJsonPath('data.sumber_data_detail.status', 'simulasi');
     }
 
     /**
@@ -178,10 +208,10 @@ class NarasiTemplateTest extends TestCase
             ->putJson($path, ['narasi' => 'Narasi hasil edit Kaprodi yang lengkap dan masih dapat ditinjau.'])
             ->assertOk()
             ->assertJsonPath('data.narasi', 'Narasi hasil edit Kaprodi yang lengkap dan masih dapat ditinjau.')
-            ->assertJsonPath('data.data_agregasi.jumlah_dosen_homebase', 1);
+            ->assertJsonPath('data.data_agregasi', null);
 
         $saved = NarasiSubkriteria::first();
-        $this->assertSame(1, $saved->data_agregasi['jumlah_dosen_homebase']);
+        $this->assertNull($saved->data_agregasi);
 
         $this->mockAggregations([
             ['id_prodi' => 101, 'nama' => 'Dr. Baru', 'pendidikan_terakhir' => 'S3'],
@@ -191,11 +221,12 @@ class NarasiTemplateTest extends TestCase
         $this->withToken($this->kaprodiToken)
             ->getJson('/api/v1/projects/'.$this->project->id.'/subkriteria/'.$this->subkriteria->id.'/narasi-template')
             ->assertOk()
+            ->assertJsonPath('data.narasi', 'Narasi hasil edit Kaprodi yang lengkap dan masih dapat ditinjau.')
             ->assertJsonPath('data.narasi_tersimpan', 'Narasi hasil edit Kaprodi yang lengkap dan masih dapat ditinjau.')
             ->assertJsonPath('data.data_agregasi.jumlah_dosen_homebase', 2);
 
         $saved->refresh();
-        $this->assertSame(1, $saved->data_agregasi['jumlah_dosen_homebase']);
+        $this->assertNull($saved->data_agregasi);
     }
 
     /**
@@ -214,5 +245,22 @@ class NarasiTemplateTest extends TestCase
         $this->withToken($this->dosenToken)
             ->putJson($path, ['narasi' => 'Narasi dosen yang belum ditugaskan sebagai PIC.'])
             ->assertForbidden();
+    }
+
+    public function test_data_summary_marks_simulated_and_unavailable_categories(): void
+    {
+        $this->mockAggregations([], []);
+
+        $this->withToken($this->kaprodiToken)
+            ->getJson('/api/v1/projects/'.$this->project->id.'/data-summary')
+            ->assertOk()
+            ->assertJsonPath('data.mahasiswa.total_aktif', 345)
+            ->assertJsonPath('data.sumber_data.mahasiswa.status', 'simulasi')
+            ->assertJsonPath('data.tridharma.penelitian.total_kegiatan', 42)
+            ->assertJsonPath('data.sumber_data.penelitian.status', 'simulasi')
+            ->assertJsonPath('data.lulusan.total', null)
+            ->assertJsonPath('data.sumber_data.prestasi.status', 'belum_tersedia')
+            ->assertJsonPath('data.meta.is_simulation', true)
+            ->assertJsonFragment(['akademik:/api/tracer-study']);
     }
 }

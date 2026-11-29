@@ -28,8 +28,26 @@ class DataSummaryController extends Controller
         }
 
         $prodi = $this->prodiApiService->getProdiById($project->id_prodi);
+        $mahasiswa = $this->prodiApiService->getMahasiswaAktifSummary();
         $dosen = $this->dosenApiService->getDtpsProfile();
         $tridharma = $this->tridharmaApiService->getSummary();
+        $tridharmaMeta = $tridharma['_meta'] ?? [];
+        $tridharmaSources = $tridharmaMeta['sources'] ?? [];
+        $sourceStatus = static function (string $source, array $metadata): array {
+            $isSimulation = (bool) ($metadata['is_simulation'] ?? false);
+            $available = (bool) ($metadata['available'] ?? false);
+
+            return [
+                'source' => $source,
+                'status' => $isSimulation ? 'simulasi' : ($available ? 'api' : 'belum_tersedia'),
+                'available' => $available,
+                'is_simulation' => $isSimulation,
+            ];
+        };
+        $tridharmaStatus = static fn (string $category): array => $sourceStatus(
+            (string) ($tridharmaSources[$category]['source'] ?? 'tridharma:/api'),
+            $tridharmaSources[$category] ?? $tridharmaMeta
+        );
 
         return $this->successResponse([
             'project' => [
@@ -39,17 +57,51 @@ class DataSummaryController extends Controller
             ],
             'prodi' => $prodi,
             'mahasiswa' => [
-                'total_aktif' => $this->prodiApiService->getMahasiswaAktifCount(),
+                'total_aktif' => $mahasiswa['total_aktif'],
                 'source' => 'akademik:/api/mahasiswa',
+                'status' => $sourceStatus('akademik:/api/mahasiswa', $mahasiswa['_meta']),
+            ],
+            'lulusan' => [
+                'total' => null,
+                'waktu_tunggu_bulan' => null,
+                'kesesuaian_bidang' => null,
+            ],
+            'prestasi' => [
+                'total' => null,
+            ],
+            'hibah' => [
+                'penelitian_nasional' => data_get($tridharma, 'penelitian.hibah_nasional_bima'),
+                'penelitian_internal' => data_get($tridharma, 'penelitian.hibah_internal_polines'),
+                'pengabdian_nasional' => data_get($tridharma, 'pkm.hibah_pkm_nasional'),
             ],
             'dosen' => $dosen,
             'tridharma' => $tridharma,
+            'sumber_data' => [
+                'mahasiswa' => $sourceStatus('akademik:/api/mahasiswa', $mahasiswa['_meta']),
+                'lulusan' => $sourceStatus('akademik:/api/lulusan dan /api/tracer-study', [
+                    'available' => false,
+                    'is_simulation' => false,
+                ]),
+                'dosen' => $sourceStatus('tridharma:/api/dosen', $dosen['_meta'] ?? []),
+                'penelitian' => $tridharmaStatus('penelitian'),
+                'pengabdian' => $tridharmaStatus('pkm'),
+                'publikasi' => $tridharmaStatus('publikasi'),
+                'hki' => $tridharmaStatus('hki'),
+                'hibah' => $tridharmaStatus('hibah'),
+                'prestasi' => $sourceStatus('akademik:/api/prestasi', [
+                    'available' => false,
+                    'is_simulation' => false,
+                ]),
+                'kerja_sama' => $tridharmaStatus('kerjasama'),
+            ],
             'meta' => [
                 'is_simulation' => (bool) data_get($tridharma, '_meta.is_simulation', false),
-                'pending' => [
+                'pending' => array_values(array_unique(array_merge([
+                    'akademik:/api/lulusan',
                     'akademik:/api/tracer-study',
-                    'tridharma:pendanaan kegiatan',
-                ],
+                    'akademik:/api/prestasi',
+                    'tridharma:pendanaan kegiatan belum tersedia',
+                ], $tridharmaMeta['pending'] ?? []))),
             ],
         ], 'Ringkasan data akreditasi berhasil diambil');
     }

@@ -78,21 +78,15 @@ class NarasiSubkriteriaController extends Controller
         $narasiText = (string) ($request->input('narasi_disunting') ?? $request->input('narasi'));
         $catatanRevisi = $request->input('catatan_revisi');
 
-        $aggregate = $this->narrationTemplateService->getAggregation($project);
-        $aggregate['nama_subkriteria'] = $subkriteria->nama_subkriteria;
-
-        $narasi = NarasiSubkriteria::updateOrCreate(
-            [
-                'id_project' => $project->id,
-                'id_subkriteria' => $subkriteria->id,
-            ],
-            [
-                'narasi' => $narasiText,
-                'disunting_oleh' => $disuntingOleh,
-                'catatan_revisi' => $catatanRevisi,
-                'data_agregasi' => $aggregate,
-            ]
-        );
+        $narasi = NarasiSubkriteria::firstOrNew([
+            'id_project' => $project->id,
+            'id_subkriteria' => $subkriteria->id,
+        ]);
+        $narasi->fill([
+            'narasi' => $narasiText,
+            'disunting_oleh' => $disuntingOleh,
+            'catatan_revisi' => $catatanRevisi,
+        ])->save();
 
         return $this->successResponse([
             'id' => $narasi->id,

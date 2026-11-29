@@ -14,6 +14,7 @@ use App\Models\Subkriteria;
 use App\Models\VersiInstrumen;
 use App\Services\External\DosenApiService;
 use App\Services\JwtService;
+use Database\Seeders\NarasiTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -135,6 +136,8 @@ class Pengembang2AiniTest extends TestCase
             'id_user' => 55,
             'role' => 'PIC',
         ]);
+
+        $this->seed(NarasiTemplateSeeder::class);
     }
 
     public function test_dtps_profile_normalizes_nested_academic_position(): void
@@ -229,16 +232,16 @@ class Pengembang2AiniTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('message', 'Template narasi subkriteria berhasil di-generate')
+            ->assertJsonPath('message', 'Template narasi dihasilkan dengan catatan data parsial')
             ->assertJsonPath('data.kode_subkriteria', '2.2')
-            ->assertJsonPath('data.status_ketersediaan_data', 'Tersedia Lengkap')
-            ->assertJsonPath('data.variabel_pakem.NDTPS', 23)
-            ->assertJsonPath('data.variabel_pakem.NDTPS_S3', 5)
-            ->assertJsonPath('data.variabel_pakem.Persentase_S3', '21.74%')
-            ->assertJsonPath('data.variabel_pakem.Rasio_Mhs_Dosen', '1:18.5');
+            ->assertJsonPath('data.status_ketersediaan_data', 'Data simulasi - belum terverifikasi')
+            ->assertJsonPath('data.is_simulasi', true)
+            ->assertJsonPath('data.variabel_pakem.jumlah_dosen_homebase', 23)
+            ->assertJsonPath('data.variabel_pakem.jumlah_doktor', 5)
+            ->assertJsonPath('data.variabel_pakem.rasio_mahasiswa_per_dosen', 15);
 
-        $this->assertStringContainsString('Teknologi Rekayasa Komputer (TRK)', $response->json('data.draf_narasi'));
-        $this->assertStringContainsString('23 orang dosen tetap', $response->json('data.draf_narasi'));
+        $this->assertStringContainsString('[DATA SIMULASI - BELUM TERVERIFIKASI]', $response->json('data.draf_narasi'));
+        $this->assertStringContainsString('23 dosen homebase', $response->json('data.draf_narasi'));
     }
 
     /**
@@ -255,11 +258,11 @@ class Pengembang2AiniTest extends TestCase
             ->assertJsonPath('success', true)
             ->assertJsonPath('message', 'Template narasi dihasilkan dengan catatan data parsial')
             ->assertJsonPath('data.kode_subkriteria', '2.4')
-            ->assertJsonPath('data.status_ketersediaan_data', 'Data tidak tersedia di API Akademik')
-            ->assertJsonPath('data.variabel_pakem.Waktu_Tunggu_Bulan', '[Data Belum Tersedia]')
-            ->assertJsonPath('data.variabel_pakem.Kesesuaian_Bidang_Kerja', '[Data Belum Tersedia]');
+            ->assertJsonPath('data.status_ketersediaan_data', 'Data tidak tersedia')
+            ->assertJsonPath('data.variabel_pakem.lulusan_waktu_tunggu', null)
+            ->assertJsonPath('data.variabel_pakem.lulusan_kesesuaian', null);
 
-        $this->assertStringContainsString('saat ini belum terekam', $response->json('data.draf_narasi'));
+        $this->assertStringContainsString('belum tersedia', $response->json('data.draf_narasi'));
     }
 
     /**

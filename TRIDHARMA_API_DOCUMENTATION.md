@@ -206,7 +206,7 @@ Total Endpoint Tersedia: **107 Endpoint** yang terbagi dalam **21 Modul Tridharm
 ### [Auth](#auth) (3 endpoint)
 | Method | Endpoint | Ringkasan / Deskripsi |
 | :---: | :--- | :--- |
-| `POST` | `/api/auth/login` | Login SSO Terpusat (http://akademik.fayra.my.id/api/auth/login) |
+| `POST` | `/api/auth/login` | Login SSO Terpusat (https://akademik.fayra.my.id/api/auth/login) |
 | `GET` | `/api/me` | Introspeksi Profil & Hak Akses Pengguna Aktif |
 | `POST` | `/api/logout` | Logout Sesi Pengguna |
 
@@ -2642,8 +2642,8 @@ Total Endpoint Tersedia: **107 Endpoint** yang terbagi dalam **21 Modul Tridharm
 > Modul: **Auth** | Jumlah: 3 endpoint
 
 ### `POST` /api/auth/login
-**Ringkasan:** Login SSO Terpusat (http://akademik.fayra.my.id/api/auth/login)
-**Deskripsi:** Login akun terpusat via API SSO Kelompok 1 (http://akademik.fayra.my.id/api/auth/login).
+**Ringkasan:** Login SSO Terpusat (https://akademik.fayra.my.id/api/auth/login)
+**Deskripsi:** Login akun terpusat via API SSO Kelompok 1 (https://akademik.fayra.my.id/api/auth/login).
 
 Endpoint ini mengeksekusi request langsung ke server SSO Akademik K1 untuk memvalidasi kredensial dan menerbitkan access_token JWT.
 

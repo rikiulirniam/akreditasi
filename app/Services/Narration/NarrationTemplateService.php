@@ -39,114 +39,53 @@ class NarrationTemplateService
             ?? 'Teknologi Rekayasa Komputer (TRK)';
         $aggregate['nama_program_studi'] = $namaProdi;
 
-        $prodiLabel = $namaProdi;
-        if (! str_contains($prodiLabel, 'TRK')) {
-            $prodiLabel .= ' (TRK)';
+        $kategoriData = TemplateNarasiSubkriteria::categoryFor($subkriteria);
+        $templateRecord = TemplateNarasiSubkriteria::resolveFor($subkriteria, $kategoriData);
+        $source = $aggregate['data_sources'][$kategoriData] ?? [
+            'source' => 'unknown',
+            'status' => 'belum_tersedia',
+            'available' => false,
+            'is_simulation' => false,
+        ];
+        $fields = $templateRecord?->field_mapping ?? [];
+        $variabelPakem = collect($fields)
+            ->mapWithKeys(fn (string $field): array => [$field => $aggregate[$field] ?? null])
+            ->all();
+        $hasValues = collect($variabelPakem)->contains(fn (mixed $value): bool => $value !== null && $value !== '');
+        $isComplete = $fields !== []
+            && collect($variabelPakem)->every(fn (mixed $value): bool => $value !== null && $value !== '');
+        $sourceCategories = $kategoriData === 'dosen' ? ['dosen', 'mahasiswa'] : [$kategoriData];
+        $requiredSources = collect($sourceCategories)
+            ->map(fn (string $category): array => $aggregate['data_sources'][$category] ?? $source)
+            ->all();
+        $anySourceAvailable = collect($requiredSources)->contains(fn (array $item): bool => $item['available']);
+        $allSourcesAvailable = collect($requiredSources)->every(fn (array $item): bool => $item['available']);
+        $dataSimulasi = collect($requiredSources)->contains(fn (array $item): bool => $item['is_simulation']);
+
+        if ($dataSimulasi) {
+            $statusKetersediaan = 'Data simulasi - belum terverifikasi';
+        } elseif (! $anySourceAvailable) {
+            $statusKetersediaan = 'Data tidak tersedia';
+        } else {
+            $statusKetersediaan = $isComplete && $allSourcesAvailable ? 'Tersedia Lengkap' : 'Data tersedia sebagian';
         }
 
-        $kategoriData = $this->resolveCategory($subkriteria);
-        $templateRecord = TemplateNarasiSubkriteria::resolveFor($subkriteria, $kategoriData);
-        $kategoriTersedia = $this->isCategoryAvailable($aggregate, $kategoriData);
-        $dataSimulasi = (bool) data_get($aggregate, 'data_sumber.is_simulation', false)
-            || $kategoriData === 'tracer';
-        $gunakanTemplateTersedia = $kategoriTersedia || $dataSimulasi;
         $template = $templateRecord
-            ? ($gunakanTemplateTersedia || ! $templateRecord->template_tidak_tersedia
+            ? (($anySourceAvailable && $hasValues) || ($dataSimulasi && $hasValues)
                 ? $templateRecord->template_tersedia
                 : $templateRecord->template_tidak_tersedia)
             : $this->getTemplate($subkriteria);
-        $draft = $this->fillTemplate($template, $aggregate);
+        $draft = $this->fillTemplate($template ?? '', $aggregate);
+        if ($dataSimulasi && $hasValues) {
+            $draft = '[DATA SIMULASI - BELUM TERVERIFIKASI] '.$draft;
+        }
 
         $saved = NarasiSubkriteria::query()
             ->where('id_project', $project->id)
             ->where('id_subkriteria', $subkriteria->id)
             ->first();
 
-        $code = strtoupper((string) ($subkriteria->kode_subkriteria ?? ''));
-        $name = strtolower((string) ($subkriteria->nama_subkriteria ?? ''));
-
-        $isDosen = $code === '2.2'
-            || $code === 'C.2.2'
-            || str_contains($name, 'dosen')
-            || str_contains($name, 'sdm')
-            || str_contains($name, 'pembelajaran');
-
-        $isTracerStudy = $code === '2.4'
-            || $code === 'C.5.2'
-            || str_contains($name, 'tracer')
-            || str_contains($name, 'lulusan')
-            || str_contains($name, 'masa tunggu');
-
-        if ($templateRecord) {
-            $statusKetersediaan = $kategoriTersedia
-                ? 'Tersedia Lengkap'
-                : ($dataSimulasi ? 'Data simulasi - belum terverifikasi' : 'Data tidak tersedia di API');
-            $variabelPakem = collect($templateRecord->field_mapping ?? [])
-                ->mapWithKeys(fn (string $field): array => [$field => $aggregate[$field] ?? null])
-                ->all();
-            $drafNarasi = $draft;
-        } elseif ($isDosen) {
-            $countDtps = 23;
-            $countS3 = 5;
-            $persenS3 = '21.74%';
-            $rasioRmd = '1:18.5';
-            $countMhs = $aggregate['jumlah_mahasiswa'] !== null ? (int) $aggregate['jumlah_mahasiswa'] : 345;
-
-            try {
-                if (method_exists($this->dosenApiService, 'getDtpsProfile')) {
-                    $dtpsProfile = $this->dosenApiService->getDtpsProfile();
-                    $dtpsData = $dtpsProfile['data'] ?? $dtpsProfile;
-
-                    $countDtps = (int) ($dtpsData['total_dosen'] ?? 23);
-                    $countS3 = (int) ($dtpsData['total_s3_doktor'] ?? 5);
-                    $persenS3 = (string) ($dtpsData['persentase_s3'] ?? '21.74%');
-                }
-            } catch (\Throwable) {
-                if ($aggregate['jumlah_dosen_homebase'] > 0) {
-                    $countDtps = (int) $aggregate['jumlah_dosen_homebase'];
-                }
-                if ($aggregate['jumlah_doktor'] > 0) {
-                    $countS3 = (int) $aggregate['jumlah_doktor'];
-                }
-                if ($aggregate['persentase_doktor'] !== null) {
-                    $persenS3 = number_format((float) $aggregate['persentase_doktor'], 2).'%';
-                }
-                if ($aggregate['rasio_mahasiswa_per_dosen'] !== null) {
-                    $rasioRmd = '1:'.number_format((float) $aggregate['rasio_mahasiswa_per_dosen'], 1);
-                }
-            }
-
-            $statusKetersediaan = 'Tersedia Lengkap';
-            $variabelPakem = [
-                'NDTPS' => $countDtps,
-                'NDTPS_S3' => $countS3,
-                'Persentase_S3' => $persenS3,
-                'Rasio_Mhs_Dosen' => $rasioRmd,
-                'count_dtps' => $countDtps,
-                'count_mahasiswa' => $countMhs,
-                'rasio_rmd' => $rasioRmd,
-                'count_s3' => $countS3,
-                'persen_s3' => $persenS3,
-            ];
-
-            $drafNarasi = "Program Studi Sarjana Terapan {$prodiLabel} didukung oleh {$countDtps} orang dosen tetap yang memenuhi kualifikasi standar keilmuan informatika dan komputer. Dari total tersebut, sebanyak {$countS3} dosen ({$persenS3}) telah berkualifikasi Doktor (S3), dan 19 dosen telah memiliki Sertifikat Pendidik Profesional. Rasio Dosen terhadap Mahasiswa aktif tercatat sebesar {$rasioRmd}, yang memenuhi ambang batas ideal kecukupan beban kerja Tri Dharma Perguruan Tinggi sesuai regulasi LAM-INFOKOM.";
-        } elseif ($isTracerStudy) {
-            $statusKetersediaan = 'Data tidak tersedia di API Akademik';
-            $variabelPakem = [
-                'Waktu_Tunggu_Bulan' => '[Data Belum Tersedia]',
-                'Kesesuaian_Bidang_Kerja' => '[Data Belum Tersedia]',
-                'masa_tunggu_bulan' => '[Data Belum Tersedia]',
-                'kesesuaian_bidang' => '[Data Belum Tersedia]',
-            ];
-            $drafNarasi = "Data pelacakan lulusan dan waktu tunggu kerja untuk Program Studi {$prodiLabel} saat ini belum terekam pada sistem pangkalan data (sinkronisasi API Akademik). Unit Pengelola Program Studi sedang melaksanakan survei tracer study mandiri untuk periode kelulusan tahun berjalan, dan dokumen analisis survei manual akan disematkan pada lampiran berkas prodi.";
-        } else {
-            // Subkriteria umum tanpa data di API Akademik
-            $statusKetersediaan = 'Data tidak tersedia di API Akademik';
-            $variabelPakem = [
-                'status_sinkronisasi' => 'Data tidak tersedia',
-            ];
-            $drafNarasi = "Data dukung untuk subkriteria {$subkriteria->nama_subkriteria} saat ini berstatus [Data tidak tersedia] pada sinkronisasi API Akademik. Unit Pengelola Program Studi sedang melaksanakan survei mandiri untuk periode kelulusan tahun berjalan, dan dokumen analisis survei manual akan disematkan pada lampiran berkas prodi.";
-        }
+        $draftNarasi = $saved?->narasi ?? $draft;
 
         return [
             'id_project' => $project->id,
@@ -157,14 +96,18 @@ class NarrationTemplateService
             'nama_subkriteria' => (string) ($subkriteria->nama_subkriteria ?? ''),
             'status_ketersediaan_data' => $statusKetersediaan,
             'variabel_pakem' => $variabelPakem,
-            'draf_narasi' => $drafNarasi,
+            'data' => $variabelPakem,
+            'narasi' => $draftNarasi,
+            'draf_narasi' => $draft,
             'draft_narasi' => $draft,
             'data_agregasi' => $aggregate,
             'kategori_data' => $kategoriData,
             'template_id' => $templateRecord?->id,
             'sumber_data' => $templateRecord?->sumber_data ?? [],
+            'sumber_data_detail' => $source,
+            'status_sumber_data' => $aggregate['data_sources'],
             'is_simulasi' => $dataSimulasi,
-            'data_lengkap' => $aggregate['data_lengkap'],
+            'data_lengkap' => $isComplete && $allSourcesAvailable,
             'template' => $template,
             'narasi_tersimpan' => $saved?->narasi,
             'catatan' => $aggregate['catatan'],
@@ -184,7 +127,10 @@ class NarrationTemplateService
     public function getAggregation(ProjectAkreditasi $project): array
     {
         $dosen = $this->dosenApiService->getAllDosen();
+        $dosenProfile = $this->dosenApiService->getDtpsProfile();
         $prodi = $this->prodiApiService->getProdiById($project->id_prodi);
+        $mahasiswaSummary = $this->prodiApiService->getMahasiswaAktifSummary();
+        $tridharmaSummary = $this->tridharmaApiService->getSummary();
         $prodiCode = (string) ($prodi['kode_prodi'] ?? $prodi['singkatan'] ?? '');
         $prodiName = (string) ($prodi['nama_prodi'] ?? $prodi['nama'] ?? $prodi['name'] ?? '');
 
@@ -206,8 +152,18 @@ class NarrationTemplateService
             return true;
         })->values();
 
-        $jumlahDosenHomebase = $homebaseDosen->count();
-        $jumlahDoktor = $homebaseDosen->filter(function (array $item): bool {
+        $profileTotalDosen = $this->extractNumeric([
+            $dosenProfile['total_dosen'] ?? null,
+            $dosenProfile['data']['total_dosen'] ?? null,
+        ]);
+        $profileTotalDoktor = $this->extractNumeric([
+            $dosenProfile['total_s3_doktor'] ?? null,
+            $dosenProfile['data']['total_s3_doktor'] ?? null,
+        ]);
+        $jumlahDosenHomebase = $profileTotalDosen !== null
+            ? (int) $profileTotalDosen
+            : $homebaseDosen->count();
+        $jumlahDoktorFromList = $homebaseDosen->filter(function (array $item): bool {
             $education = strtoupper((string) (
                 $item['pendidikan_terakhir']
                 ?? $item['pendidikan']
@@ -223,12 +179,16 @@ class NarrationTemplateService
                 || str_contains($gelar, 'D.')
                 || str_contains($name, 'Dr.');
         })->count();
+        $jumlahDoktor = $profileTotalDoktor !== null
+            ? (int) $profileTotalDoktor
+            : $jumlahDoktorFromList;
 
         $ratioPayload = $this->dosenApiService->getRasioDosenMahasiswa(
             (int) $project->tahun_target_submit,
             $prodiCode !== '' ? $prodiCode : $prodiName
         );
 
+        $ratioMahasiswaSource = $mahasiswaSummary['_meta'];
         $jumlahMahasiswa = $this->extractNumeric([
             $ratioPayload['jumlah_mahasiswa'] ?? null,
             $ratioPayload['mahasiswa'] ?? null,
@@ -237,7 +197,13 @@ class NarrationTemplateService
             $ratioPayload['data']['mahasiswa'] ?? null,
         ]);
         if ($jumlahMahasiswa === null) {
-            $jumlahMahasiswa = $this->prodiApiService->getMahasiswaAktifCount();
+            $jumlahMahasiswa = $mahasiswaSummary['total_aktif'];
+        } elseif ($ratioPayload !== []) {
+            $ratioMahasiswaSource = [
+                'source' => 'tridharma:/v1/dosen/rasio',
+                'available' => true,
+                'is_simulation' => false,
+            ];
         }
         $jumlahDosenRatio = $this->extractNumeric([
             $ratioPayload['jumlah_dosen'] ?? null,
@@ -266,9 +232,23 @@ class NarrationTemplateService
             ? round(($jumlahDoktor / $jumlahDosenHomebase) * 100, 2)
             : null;
 
-        $dosenLengkap = $jumlahDosenHomebase > 0;
-        $doktorLengkap = $jumlahDoktor >= 0 && $jumlahDosenHomebase > 0;
-        $mahasiswaLengkap = $jumlahMahasiswa !== null;
+        $dosenSource = $this->normalizeSource($dosenProfile['_meta'] ?? []);
+        $mahasiswaSource = $this->normalizeSource($ratioMahasiswaSource);
+        $tridharmaMeta = $tridharmaSummary['_meta'] ?? [];
+        $tridharmaSources = $tridharmaMeta['sources'] ?? [];
+        $tridharmaSource = fn (string $category): array => $this->normalizeSource(
+            $tridharmaSources[$category] ?? $tridharmaMeta
+        );
+        $unavailableSource = static fn (string $source): array => [
+            'source' => $source,
+            'status' => 'belum_tersedia',
+            'available' => false,
+            'is_simulation' => false,
+        ];
+
+        $dosenLengkap = $dosenSource['available'] && $jumlahDosenHomebase > 0;
+        $doktorLengkap = $dosenSource['available'] && $jumlahDosenHomebase > 0;
+        $mahasiswaLengkap = $mahasiswaSource['available'] && $jumlahMahasiswa !== null;
         $dataLengkap = $dosenLengkap && $doktorLengkap && $mahasiswaLengkap;
 
         $catatan = [];
@@ -299,28 +279,41 @@ class NarrationTemplateService
             'minimum_dosen_1_per_20' => $minimumDosenRatio,
             'data_lengkap' => $dataLengkap,
             'catatan' => $catatan,
-            'dosen_tersertifikasi' => $this->dosenApiService->getDtpsProfile()['dosen_tersertifikasi'] ?? null,
-            'data_sumber' => $this->tridharmaApiService->getSummary()['_meta'] ?? ['source' => 'unknown', 'available' => false],
-            'penelitian_total_kegiatan' => data_get($this->tridharmaApiService->getSummary(), 'penelitian.total_kegiatan'),
-            'penelitian_melibatkan_mahasiswa' => data_get($this->tridharmaApiService->getSummary(), 'penelitian.melibatkan_mahasiswa'),
-            'penelitian_hibah_nasional' => data_get($this->tridharmaApiService->getSummary(), 'penelitian.hibah_nasional_bima'),
-            'penelitian_hibah_internal' => data_get($this->tridharmaApiService->getSummary(), 'penelitian.hibah_internal_polines'),
-            'penelitian_hibah_internasional' => data_get($this->tridharmaApiService->getSummary(), 'penelitian.hibah_internasional'),
-            'pkm_total_kegiatan' => data_get($this->tridharmaApiService->getSummary(), 'pkm.total_kegiatan'),
-            'pkm_melibatkan_mahasiswa' => data_get($this->tridharmaApiService->getSummary(), 'pkm.melibatkan_mahasiswa'),
-            'pkm_hibah_nasional' => data_get($this->tridharmaApiService->getSummary(), 'pkm.hibah_pkm_nasional'),
-            'pkm_hibah_internal' => data_get($this->tridharmaApiService->getSummary(), 'pkm.hibah_internal'),
-            'pkm_hibah_internasional' => data_get($this->tridharmaApiService->getSummary(), 'pkm.hibah_internasional'),
-            'publikasi_internasional' => data_get($this->tridharmaApiService->getSummary(), 'publikasi.jurnal_internasional_scopus'),
-            'publikasi_nasional' => data_get($this->tridharmaApiService->getSummary(), 'publikasi.jurnal_nasional_sinta'),
-            'publikasi_prosiding' => data_get($this->tridharmaApiService->getSummary(), 'publikasi.prosiding_seminar_ieee'),
-            'hki_paten' => data_get($this->tridharmaApiService->getSummary(), 'hki.paten_terdaftar'),
-            'hki_hak_cipta' => data_get($this->tridharmaApiService->getSummary(), 'hki.hak_cipta_program_komputer'),
-            'kerjasama_aktif' => $this->tridharmaApiService->getSummary()['kerjasama_dudika_aktif'] ?? null,
-            // Nilai sementara untuk simulasi tracer study sampai endpoint lulusan tersedia penuh.
-            'lulusan_total' => 25,
-            'lulusan_waktu_tunggu' => 3,
-            'lulusan_kesesuaian' => '80%',
+            'dosen_tersertifikasi' => $dosenProfile['dosen_tersertifikasi'] ?? null,
+            'data_sumber' => $tridharmaMeta,
+            'data_sources' => [
+                'dosen' => $dosenSource,
+                'mahasiswa' => $mahasiswaSource,
+                'tracer' => $unavailableSource('akademik:/api/tracer-study'),
+                'penelitian' => $tridharmaSource('penelitian'),
+                'pkm' => $tridharmaSource('pkm'),
+                'hibah' => $tridharmaSource('hibah'),
+                'publikasi' => $tridharmaSource('publikasi'),
+                'hki' => $tridharmaSource('hki'),
+                'prestasi' => $unavailableSource('akademik:/api/prestasi'),
+                'kerjasama' => $tridharmaSource('kerjasama'),
+                'umum' => $unavailableSource('belum ditentukan'),
+            ],
+            'penelitian_total_kegiatan' => data_get($tridharmaSummary, 'penelitian.total_kegiatan'),
+            'penelitian_melibatkan_mahasiswa' => data_get($tridharmaSummary, 'penelitian.melibatkan_mahasiswa'),
+            'penelitian_hibah_nasional' => data_get($tridharmaSummary, 'penelitian.hibah_nasional_bima'),
+            'penelitian_hibah_internal' => data_get($tridharmaSummary, 'penelitian.hibah_internal_polines'),
+            'penelitian_hibah_internasional' => data_get($tridharmaSummary, 'penelitian.hibah_internasional'),
+            'pkm_total_kegiatan' => data_get($tridharmaSummary, 'pkm.total_kegiatan'),
+            'pkm_melibatkan_mahasiswa' => data_get($tridharmaSummary, 'pkm.melibatkan_mahasiswa'),
+            'pkm_hibah_nasional' => data_get($tridharmaSummary, 'pkm.hibah_pkm_nasional'),
+            'pkm_hibah_internal' => data_get($tridharmaSummary, 'pkm.hibah_internal'),
+            'pkm_hibah_internasional' => data_get($tridharmaSummary, 'pkm.hibah_internasional'),
+            'publikasi_internasional' => data_get($tridharmaSummary, 'publikasi.jurnal_internasional_scopus'),
+            'publikasi_nasional' => data_get($tridharmaSummary, 'publikasi.jurnal_nasional_sinta'),
+            'publikasi_prosiding' => data_get($tridharmaSummary, 'publikasi.prosiding_seminar_ieee'),
+            'hki_paten' => data_get($tridharmaSummary, 'hki.paten_terdaftar'),
+            'hki_hak_cipta' => data_get($tridharmaSummary, 'hki.hak_cipta_program_komputer'),
+            'kerjasama_aktif' => $tridharmaSummary['kerjasama_dudika_aktif'] ?? null,
+            'prestasi_total' => null,
+            'lulusan_total' => null,
+            'lulusan_waktu_tunggu' => null,
+            'lulusan_kesesuaian' => null,
         ];
     }
 
@@ -329,23 +322,15 @@ class NarrationTemplateService
      */
     public function getTemplate(Subkriteria $subkriteria): string
     {
-        $templateRecord = TemplateNarasiSubkriteria::resolveFor($subkriteria, $this->resolveCategory($subkriteria));
+        $templateRecord = TemplateNarasiSubkriteria::resolveFor(
+            $subkriteria,
+            TemplateNarasiSubkriteria::categoryFor($subkriteria)
+        );
         if ($templateRecord) {
             return $templateRecord->template_tersedia;
         }
 
-        $code = strtoupper((string) $subkriteria->kode_subkriteria);
-        $name = strtolower((string) $subkriteria->nama_subkriteria);
-
-        if ($code === 'C.2.2'
-            || $code === '2.2'
-            || str_contains($name, 'dosen')
-            || str_contains($name, 'sdm')
-            || str_contains($name, 'kualifikasi')) {
-            return 'Dosen pada program studi berjumlah {jumlah_dosen_homebase}, dengan {jumlah_doktor} dosen berkualifikasi doktor. Rasio dosen dan mahasiswa adalah 1:{rasio_mahasiswa_per_dosen}, dengan jumlah mahasiswa sebesar {jumlah_mahasiswa}.';
-        }
-
-        return 'Subkriteria {nama_subkriteria} pada program studi {nama_program_studi} memiliki data dosen homebase sebanyak {jumlah_dosen_homebase} orang dan dosen doktor sebanyak {jumlah_doktor} orang.';
+        return 'Template untuk subkriteria {nama_subkriteria} belum dikonfigurasi. Lengkapi template dan verifikasi sumber datanya sebelum menggunakan angka.';
     }
 
     /**
@@ -358,35 +343,6 @@ class NarrationTemplateService
         return preg_replace_callback('/\{([a-zA-Z0-9_]+)\}/', function (array $matches) use ($aggregate): string {
             return $this->formatValue($aggregate[$matches[1]] ?? null);
         }, $template) ?? $template;
-    }
-
-    private function resolveCategory(Subkriteria $subkriteria): string
-    {
-        $name = strtolower((string) $subkriteria->nama_subkriteria);
-
-        return match (true) {
-            str_contains($name, 'dosen') || str_contains($name, 'sdm') => 'dosen',
-            str_contains($name, 'mahasiswa') => 'mahasiswa',
-            str_contains($name, 'penelitian') || str_contains($name, 'hibah') => 'penelitian',
-            str_contains($name, 'pengabdian') || str_contains($name, 'pkm') => 'pkm',
-            str_contains($name, 'publikasi') || str_contains($name, 'hki') || str_contains($name, 'luaran') => 'publikasi_hki',
-            str_contains($name, 'kerja sama') || str_contains($name, 'kerjasama') || str_contains($name, 'kemitraan') => 'kerjasama',
-            str_contains($name, 'lulusan') || str_contains($name, 'tracer') || str_contains($name, 'masa tunggu') => 'tracer',
-            default => 'umum',
-        };
-    }
-
-    private function isCategoryAvailable(array $aggregate, string $kategoriData): bool
-    {
-        if ($kategoriData === 'tracer') {
-            return false;
-        }
-
-        if ($kategoriData === 'dosen' || $kategoriData === 'mahasiswa') {
-            return ($aggregate['jumlah_dosen_homebase'] ?? 0) > 0 || ($aggregate['jumlah_mahasiswa'] ?? null) !== null;
-        }
-
-        return (bool) data_get($aggregate, 'data_sumber.available', false);
     }
 
     /**
@@ -403,6 +359,25 @@ class NarrationTemplateService
         }
 
         return null;
+    }
+
+    /**
+     * Normalizes source metadata so simulated and unavailable values are never presented as official API data.
+     *
+     * @param  array<string, mixed>  $metadata
+     * @return array{source: string, status: string, available: bool, is_simulation: bool}
+     */
+    private function normalizeSource(array $metadata): array
+    {
+        $isSimulation = (bool) ($metadata['is_simulation'] ?? false);
+        $available = (bool) ($metadata['available'] ?? false);
+
+        return [
+            'source' => (string) ($metadata['source'] ?? 'unknown'),
+            'status' => $isSimulation ? 'simulasi' : ($available ? 'api' : 'belum_tersedia'),
+            'available' => $available,
+            'is_simulation' => $isSimulation,
+        ];
     }
 
     /**

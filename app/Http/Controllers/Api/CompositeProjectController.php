@@ -39,10 +39,12 @@ class CompositeProjectController extends Controller
 
         $scoring = $this->scoringService->calculateProjectReviewSummary($project);
         $prodi = $this->prodiApiService->getProdiById($project->id_prodi);
+        $instrument = $this->dashboardMetricsService->findProjectInstrument($project);
 
         return $this->successResponse([
             'profil_project' => [
                 'id' => $project->id,
+                'id_instrumen' => $instrument?->id,
                 'nama_project' => $project->nama_project,
                 'id_prodi' => $project->id_prodi,
                 'program_studi' => $prodi,

@@ -29,7 +29,7 @@ class DosenApiService
     public function getDtpsProfile(?string $token = null): array
     {
         $authToken = $token ?? $this->token;
-        $cacheKey = 'external_dosen_dtps_profile_'.md5((string) $authToken);
+        $cacheKey = 'external_dosen_dtps_profile_v2_'.md5((string) $authToken);
 
         return Cache::remember($cacheKey, now()->addMinutes(10), function () use ($authToken) {
             $liveData = null;
@@ -54,7 +54,13 @@ class DosenApiService
                 // Server Kelompok 2 unreachable / timeout -> fallback terkurasi digunakan
             }
 
-            return $this->aggregateDtps($liveData);
+            return $this->aggregateDtps($liveData) + [
+                '_meta' => [
+                    'source' => $liveData === null ? 'fallback' : 'api',
+                    'available' => $liveData !== null,
+                    'is_simulation' => $liveData === null,
+                ],
+            ];
         });
     }
 

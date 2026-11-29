@@ -25,7 +25,7 @@ jobs:
             git reset --hard origin/main
           else
             echo "Melakukan sinkronisasi file dari runner workspace ke $TARGET_DIR..."
-            sudo rsync -av --delete \
+            rsync -av --delete \
               --exclude='.env' \
               --exclude='storage/' \
               --exclude='.git/' \
@@ -53,11 +53,11 @@ jobs:
           php artisan view:cache
 
           echo "Menyesuaikan izin direktori storage dan cache..."
-          sudo chown -R www-data:www-data storage bootstrap/cache || true
-          sudo chmod -R 775 storage bootstrap/cache || true
+          chown -R www-data:www-data storage bootstrap/cache || true
+          chmod -R 775 storage bootstrap/cache || true
 
           echo "Reloading PHP-FPM dan Queue..."
-          sudo systemctl reload php8.4-fpm || sudo systemctl reload php8.3-fpm || sudo systemctl reload php-fpm || true
+          systemctl reload php8.4-fpm || systemctl reload php8.3-fpm || systemctl reload php-fpm || true
           php artisan queue:restart || true
 
           echo "Deployment berhasil diselesaikan!"

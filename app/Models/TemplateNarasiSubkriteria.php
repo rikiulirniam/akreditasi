@@ -51,6 +51,25 @@ class TemplateNarasiSubkriteria extends Model
         return $this->belongsTo(Subkriteria::class, 'id_subkriteria');
     }
 
+    public static function categoryFor(Subkriteria $subkriteria): string
+    {
+        $name = strtolower((string) $subkriteria->nama_subkriteria);
+
+        return match (true) {
+            str_contains($name, 'tracer') || str_contains($name, 'lulusan') || str_contains($name, 'masa tunggu') => 'tracer',
+            str_contains($name, 'prestasi') => 'prestasi',
+            str_contains($name, 'kerja sama') || str_contains($name, 'kerjasama') || str_contains($name, 'kemitraan') => 'kerjasama',
+            str_contains($name, 'pengabdian') || str_contains($name, 'pkm') => 'pkm',
+            str_contains($name, 'hibah') => 'hibah',
+            str_contains($name, 'publikasi') || str_contains($name, 'luaran') => 'publikasi',
+            str_contains($name, 'hki') || str_contains($name, 'hak kekayaan intelektual') => 'hki',
+            str_contains($name, 'penelitian') || str_contains($name, 'riset') => 'penelitian',
+            str_contains($name, 'dosen') || str_contains($name, 'sdm') => 'dosen',
+            str_contains($name, 'mahasiswa') => 'mahasiswa',
+            default => 'umum',
+        };
+    }
+
     public static function resolveFor(Subkriteria $subkriteria, string $kategoriData): ?self
     {
         return static::query()

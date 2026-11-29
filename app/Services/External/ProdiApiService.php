@@ -97,6 +97,18 @@ class ProdiApiService
             return $this->getDefaultProdi();
         }
 
+        if ($id === 202) {
+            return [
+                'id' => 202,
+                'kode_prodi' => 'RPL-DEMO',
+                'nama_prodi' => 'Rekayasa Perangkat Lunak (Demo)',
+                'nama_perguruan_tinggi' => 'Perguruan Tinggi Demo',
+                'jenjang' => 'Sarjana Terapan',
+                'source' => 'synthetic-demo',
+                'is_simulation' => true,
+            ];
+        }
+
         return null;
     }
 
@@ -124,10 +136,20 @@ class ProdiApiService
      */
     public function getMahasiswaAktifCount(?string $token = null): int
     {
-        $authToken = $token ?? $this->token;
-        $cacheKey = 'external_akademik_mhs_count_'.md5((string) $authToken);
+        return (int) $this->getMahasiswaAktifSummary($token)['total_aktif'];
+    }
 
-        return (int) Cache::remember($cacheKey, now()->addMinutes(10), function () use ($authToken): int {
+    /**
+     * Mengambil jumlah mahasiswa aktif beserta status sumber datanya.
+     *
+     * @return array{total_aktif: int, _meta: array{source: string, available: bool, is_simulation: bool}}
+     */
+    public function getMahasiswaAktifSummary(?string $token = null): array
+    {
+        $authToken = $token ?? $this->token;
+        $cacheKey = 'external_akademik_mhs_summary_'.md5((string) $authToken);
+
+        return Cache::remember($cacheKey, now()->addMinutes(10), function () use ($authToken): array {
             try {
                 $response = Http::timeout(6)
                     ->acceptJson()
@@ -137,18 +159,27 @@ class ProdiApiService
                 if ($response->successful()) {
                     $payload = $response->json('data') ?? $response->json();
                     if (isset($payload['total']) && is_numeric($payload['total'])) {
-                        return (int) $payload['total'];
+                        return [
+                            'total_aktif' => (int) $payload['total'],
+                            '_meta' => ['source' => 'api', 'available' => true, 'is_simulation' => false],
+                        ];
                     }
                     $items = isset($payload['data']) && is_array($payload['data']) ? $payload['data'] : $payload;
                     if (is_array($items) && count($items) > 0) {
-                        return count($items);
+                        return [
+                            'total_aktif' => count($items),
+                            '_meta' => ['source' => 'api', 'available' => true, 'is_simulation' => false],
+                        ];
                     }
                 }
             } catch (Exception) {
                 // Gunakan fallback jika server Kelompok 1 unreachable
             }
 
-            return 345;
+            return [
+                'total_aktif' => 345,
+                '_meta' => ['source' => 'fallback', 'available' => false, 'is_simulation' => true],
+            ];
         });
     }
 

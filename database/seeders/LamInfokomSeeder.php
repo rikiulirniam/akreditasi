@@ -106,6 +106,12 @@ class LamInfokomSeeder extends Seeder
             'id_jenis_instrumen' => $jenisUnggul->id,
         ]);
 
+        Instrumen::firstOrCreate([
+            'id_versi_instrumen' => $versiArsip->id,
+            'id_jenjang' => $jenjangSarjanaTerapan->id,
+            'id_jenis_instrumen' => $jenisUnggul->id,
+        ]);
+
         $targetInstrumens = [$instrumenSarjanaTerapan, $instrumenDiploma];
 
         // =========================================================================
