@@ -143,16 +143,21 @@ class MappingTimAkreditasi extends Model
     /**
      * Mengambil peta status self-assessment, evidence, dan narasi secara batch (bebas N+1).
      *
+     * Narasi my-assignments sekarang dibaca dari narasi_indikator (per butir), bukan lagi dari
+     * narasi_subkriteria. Peta subkriteria lama tetap dikembalikan untuk konsumsi D4.
+     *
      * @param  array<int, int>  $projectIds
      * @param  array<int, int>  $indikatorIds
      * @param  array<int, int>  $subkriteriaIds
-     * @return array{assessed: array<string, bool>, evidence: array<string, bool>, narasi: array<string, bool>}
+     * @return array{assessed: array<string, bool>, evidence: array<string, bool>, narasi: array<string, bool>, narasi_rows: array<string, NarasiIndikator>, evidence_rows: array<string, array<string, array<int, ProjectIndicatorEvidence>>>, narasi_subkriteria: array<string, bool>}
      */
-    public static function getAssignmentStatusMaps(array $projectIds, array $indikatorIds, array $subkriteriaIds): array
+    public static function getAssignmentStatusMaps(array $projectIds, array $indikatorIds, array $subkriteriaIds = []): array
     {
         $assessedMap = [];
         $evidenceMap = [];
         $narasiMap = [];
+        $narasiRows = [];
+        $evidenceRows = [];
 
         if ($projectIds !== [] && $indikatorIds !== []) {
             $assessedMap = SelfAssessment::query()
@@ -163,16 +168,46 @@ class MappingTimAkreditasi extends Model
                 ->mapWithKeys(fn ($row) => ["{$row->id_project}_{$row->id_indikator}" => true])
                 ->all();
 
-            $evidenceMap = ProjectIndicatorEvidence::query()
+            $evidenceRows = ProjectIndicatorEvidence::query()
                 ->whereIn('id_project', $projectIds)
                 ->whereIn('id_indikator', $indikatorIds)
-                ->get(['id_project', 'id_indikator'])
-                ->mapWithKeys(fn ($row) => ["{$row->id_project}_{$row->id_indikator}" => true])
+                ->get()
+                ->groupBy(fn ($row) => "{$row->id_project}_{$row->id_indikator}")
+                ->mapWithKeys(function ($rows, string $key): array {
+                    $grouped = [
+                        ProjectIndicatorEvidence::SUMBER_API => [],
+                        ProjectIndicatorEvidence::SUMBER_PIC => [],
+                    ];
+                    foreach ($rows as $row) {
+                        $sumber = (string) ($row->sumber ?? ProjectIndicatorEvidence::SUMBER_PIC);
+                        $grouped[$sumber][] = $row;
+                    }
+
+                    return [$key => $grouped];
+                })
                 ->all();
+
+            foreach ($evidenceRows as $key => $grouped) {
+                $evidenceMap[$key] = collect($grouped)->flatten()->contains(
+                    fn (ProjectIndicatorEvidence $evidence): bool => filled($evidence->link_evidence)
+                );
+            }
+
+            $narasiRows = NarasiIndikator::query()
+                ->whereIn('id_project', $projectIds)
+                ->whereIn('id_indikator', $indikatorIds)
+                ->get()
+                ->mapWithKeys(fn (NarasiIndikator $row) => ["{$row->id_project}_{$row->id_indikator}" => $row])
+                ->all();
+
+            foreach ($narasiRows as $key => $narasi) {
+                $narasiMap[$key] = filled($narasi->kalimat_otomatis) || filled($narasi->narasi_pic);
+            }
         }
 
+        $narasiSubkriteriaMap = [];
         if ($projectIds !== [] && $subkriteriaIds !== []) {
-            $narasiMap = NarasiSubkriteria::query()
+            $narasiSubkriteriaMap = NarasiSubkriteria::query()
                 ->whereIn('id_project', $projectIds)
                 ->whereIn('id_subkriteria', $subkriteriaIds)
                 ->whereNotNull('narasi')
@@ -186,6 +221,9 @@ class MappingTimAkreditasi extends Model
             'assessed' => $assessedMap,
             'evidence' => $evidenceMap,
             'narasi' => $narasiMap,
+            'narasi_rows' => $narasiRows,
+            'evidence_rows' => $evidenceRows,
+            'narasi_subkriteria' => $narasiSubkriteriaMap,
         ];
     }
 }

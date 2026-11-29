@@ -51,18 +51,71 @@ class ScoringCalculationService
     public const SKOR_DI_BAWAH_TARGET_MAX = 2;
 
     /**
-     * Skor default untuk indikator non-data (pajangan/simulasi).
+     * Skor rubrik maksimum pada instrumen LAM-INFOKOM.
+     */
+    public const SKOR_RUBRIK_MAKSIMAL = 4.0;
+
+    /**
+     * Skor maksimum setelah pembobotan (total bobot 400).
+     */
+    public const SKALA_SKOR_MAKSIMAL = 400.0;
+
+    /**
+     * Total bobot instrumen Sarjana LAM-INFOKOM.
+     */
+    public const BOBOT_TOTAL_MAKSIMAL = 400.0;
+
+    /**
+     * Skor default untuk butir ber-API yang belum memiliki penilaian.
      */
     public const SKOR_DEFAULT_SIMULASI = 3;
 
     /**
-     * Daftar kode indikator non-data (pajangan).
+     * Peta butir skor otomatis ke sumber perhitungannya.
      *
-     * @var array<int, string>
+     * Kunci adalah kode butir resmi yang dibaca dari metadata Indikator;
+     * nilai hanya memilih kalkulator. Bobot dan kode butir yang dikirim ke
+     * response selalu berasal dari model Indikator, bukan dari peta ini.
+     *
+     * @var array<string, string>
      */
-    public const NON_DATA_INDIKATOR_CODES = [
-        'E.1.1', 'E.1.2', 'E.2.1', 'E.2.2',
-        'F.1.1', 'F.1.2', 'F.2.1', 'F.2.2',
+    private const AUTO_SCORING_RULES = [
+        '2.2.A' => 'dosen',
+        '3.2.A' => 'penelitian',
+        '3.2.B' => 'penelitian_mahasiswa',
+        '3.2.C' => 'publikasi',
+        '4.2.A' => 'pkm',
+        '4.2.B' => 'pkm_mahasiswa',
+        '4.2.C' => 'luaran_pkm',
+        '6.2' => 'kerjasama',
+        'Suplemen 1' => 'suplemen_1',
+        'Suplemen 2' => 'suplemen_2',
+        'Suplemen 3' => 'suplemen_3',
+        'Suplemen 4' => 'suplemen_4',
+        'Suplemen 5' => 'suplemen_5',
+    ];
+
+    /**
+     * Taksonomi eksplisit 15 jenis luaran terverifikasi pada API Tridharma.
+     *
+     * @var array<string, string>
+     */
+    private const JENIS_LUARAN_TAKSONOMI = [
+        'Jurnal Ilmiah Internasional Scopus' => 'internasional',
+        'Jurnal Ilmiah Internasional' => 'internasional',
+        'Jurnal Ilmiah Nasional SINTA' => 'nasional',
+        'Jurnal Ilmiah Nasional' => 'nasional',
+        'Prosiding Seminar Internasional IEEE' => 'prosiding',
+        'Prosiding Seminar Internasional' => 'prosiding',
+        'Prosiding Seminar Nasional' => 'prosiding',
+        'Buku ISBN' => 'buku',
+        'HKI Paten' => 'hki',
+        'HKI Hak Cipta' => 'hki',
+        'HKI Merek' => 'hki',
+        'Produk Teknologi Tepat Guna' => 'produk',
+        'Produk Penelitian' => 'produk',
+        'Luaran PkM' => 'pkm',
+        'Laporan Penelitian' => 'laporan',
     ];
 
     /**
@@ -78,7 +131,18 @@ class ScoringCalculationService
             return null;
         }
 
-        return round(((float) $bobot) * (int) $skorRubrik, 2);
+        return $this->calculateWeightedScore($bobot, $skorRubrik);
+    }
+
+    /**
+     * Menghitung skor terbobot dengan skala rubrik 1 - 4.
+     *
+     * Rumus: bobot × (skor / 4), sehingga total bobot 400 menghasilkan
+     * skor maksimal 400. Helper ini satu-satunya jalur perkalian bobot.
+     */
+    protected function calculateWeightedScore(float|int|string $bobot, float|int $skor): float
+    {
+        return round(((float) $bobot) * ((float) $skor / self::SKOR_RUBRIK_MAKSIMAL), 2);
     }
 
     /**
@@ -164,7 +228,7 @@ class ScoringCalculationService
                 $kriteriaBobotTotal += $bobot;
 
                 $kodeIndikator = (string) $ind->kode_indikator;
-                $isNonData = in_array($kodeIndikator, self::NON_DATA_INDIKATOR_CODES, true);
+                $isSimulatable = $this->isSimulatableIndikator($ind);
                 $indIsSimulated = false;
 
                 $assessment = $assessments->get($ind->id);
@@ -172,7 +236,7 @@ class ScoringCalculationService
 
                 if ($hasRubrik) {
                     $skorRubrik = (int) $assessment->rubrik->skor;
-                    $skorTerbobot = round($bobot * $skorRubrik, 2);
+                    $skorTerbobot = $this->calculateItemScore($bobot, $skorRubrik);
                     $status = 'dinilai';
 
                     $jumlahDinilai++;
@@ -204,10 +268,10 @@ class ScoringCalculationService
                             $kriteriaDMetCount++;
                         }
                     }
-                } elseif ($isNonData) {
-                    // Indikator non-data (pajangan) yang belum dinilai: gunakan SKOR_DEFAULT_SIMULASI
+                } elseif ($isSimulatable) {
+                    // Butir ber-API yang belum dinilai: pakai skor default simulasi.
                     $skorRubrik = self::SKOR_DEFAULT_SIMULASI;
-                    $skorTerbobot = round($bobot * self::SKOR_DEFAULT_SIMULASI, 2);
+                    $skorTerbobot = $this->calculateItemScore($bobot, $skorRubrik);
                     $status = 'simulasi';
                     $indIsSimulated = true;
                     $hasAnySimulated = true;
@@ -225,9 +289,10 @@ class ScoringCalculationService
                     $detailSimulasi[] = [
                         'id_indikator' => $ind->id,
                         'kode_indikator' => $ind->kode_indikator,
+                        'kode_butir' => $this->indikatorKodeButir($ind),
                         'nama_indikator' => $ind->deskripsi_indikator ?? $ind->kode_indikator,
                         'skor_default' => self::SKOR_DEFAULT_SIMULASI,
-                        'keterangan' => 'Menggunakan skor default simulasi (indikator non-data)',
+                        'keterangan' => 'Menggunakan skor default simulasi pada butir ber-API yang belum dinilai',
                     ];
                 } else {
                     $skorRubrik = null;
@@ -403,6 +468,125 @@ class ScoringCalculationService
     }
 
     /**
+     * Mengambil kode butir resmi dari metadata Indikator.
+     *
+     * Kolom kode_butir ditambahkan pada migrasi instrumen Sarjana. Jika
+     * belum tersedia, kode_indikator dipakai sebagai fallback.
+     */
+    protected function indikatorKodeButir(Indikator $indikator): ?string
+    {
+        foreach (['kode_butir', 'kode_indikator'] as $field) {
+            $value = trim((string) ($indikator->{$field} ?? ''));
+            if ($value !== '') {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Normalisasi kode butir untuk pencocokan metadata (case-insensitive).
+     */
+    protected function normalizeKodeButir(?string $kodeButir): ?string
+    {
+        if ($kodeButir === null || trim($kodeButir) === '') {
+            return null;
+        }
+
+        $normalized = preg_replace('/\s+/', ' ', trim($kodeButir));
+        if ($normalized === null) {
+            return null;
+        }
+
+        if (preg_match('/^\d+(?:\.\d+)*\.[a-z]$/i', $normalized)) {
+            return strtoupper($normalized);
+        }
+
+        return ucwords(strtolower($normalized));
+    }
+
+    /**
+     * Memetakan nama jenis luaran ke kategori penilaian berdasarkan taksonomi eksplisit.
+     */
+    protected function normalisasiJenisLuaran(string $nama): ?string
+    {
+        $nama = trim($nama);
+        if ($nama === '') {
+            return null;
+        }
+
+        if (isset(self::JENIS_LUARAN_TAKSONOMI[$nama])) {
+            return self::JENIS_LUARAN_TAKSONOMI[$nama];
+        }
+
+        foreach (self::JENIS_LUARAN_TAKSONOMI as $jenis => $kategori) {
+            if (strcasecmp($jenis, $nama) === 0) {
+                return $kategori;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Menentukan apakah butir boleh memakai skor default simulasi.
+     *
+     * Instrumen Sarjana tidak memakai daftar kode D4 statis; penentuan
+     * didasarkan pada metadata kategori_automasi/kode_butir yang tersedia.
+     */
+    protected function isSimulatableIndikator(Indikator $indikator): bool
+    {
+        $kategori = strtoupper(str_replace(['_', '-'], ' ', trim((string) ($indikator->kategori_automasi ?? ''))));
+
+        if ($kategori !== '') {
+            return str_contains($kategori, 'SKOR OTOMATIS') || str_contains($kategori, 'SIMULASI');
+        }
+
+        if (strtolower(trim((string) ($indikator->mode_skoring ?? ''))) === 'auto') {
+            return true;
+        }
+
+        $kodeButir = $this->normalizeKodeButir($this->indikatorKodeButir($indikator));
+
+        return $kodeButir !== null && array_key_exists($kodeButir, self::AUTO_SCORING_RULES);
+    }
+
+    /**
+     * Mengambil seluruh Indikator berskor otomatis berdasarkan metadata.
+     *
+     * @return Collection<int, Indikator>
+     */
+    protected function resolveAutoScoringIndikators(?ProjectAkreditasi $project = null): Collection
+    {
+        $query = Indikator::query();
+
+        if ($project !== null) {
+            $instrumen = Instrumen::where('id_versi_instrumen', $project->id_versi_instrumen)
+                ->where('id_jenjang', $project->id_jenjang)
+                ->where('id_jenis_instrumen', $project->id_jenis_instrumen)
+                ->first();
+
+            if ($instrumen !== null) {
+                $query->whereHas('subkriteria.kriteria', function ($q) use ($instrumen): void {
+                    $q->where('id_instrumen', $instrumen->id);
+                });
+            }
+        }
+
+        return $query->get()
+            ->filter(fn (Indikator $indikator): bool => $this->isSimulatableIndikator($indikator))
+            ->sortBy(function (Indikator $indikator): int {
+                $kode = $this->normalizeKodeButir($this->indikatorKodeButir($indikator));
+
+                return $kode !== null
+                    ? (int) array_search($kode, array_keys(self::AUTO_SCORING_RULES), true)
+                    : PHP_INT_MAX;
+            })
+            ->values();
+    }
+
+    /**
      * Menghitung hasil simulasi akreditasi dengan rekapitulasi per subkriteria,
      * Nilai Akhir (total_na), predikat, flag simulasi, dan status minimum terpenuhi.
      *
@@ -512,9 +696,14 @@ class ScoringCalculationService
     {
         $allDosen = app(DosenApiService::class)->getAllDosen();
 
-        // Filter dosen tetap yang memiliki status homebase aktif
-        $homebaseDosen = array_values(array_filter($allDosen, function ($dosen) {
-            return filter_var($dosen['status_homebase'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        // Hanya data dengan status_homebase eksplisit yang dihitung. Field ini
+        // tidak tersedia pada /api/dosen live, sehingga tidak pernah di-default true.
+        $homebaseDosen = array_values(array_filter($allDosen, function (array $dosen): bool {
+            if (! array_key_exists('status_homebase', $dosen) || $dosen['status_homebase'] === null) {
+                return false;
+            }
+
+            return filter_var($dosen['status_homebase'], FILTER_VALIDATE_BOOLEAN);
         }));
 
         $totalDth = count($homebaseDosen);
@@ -537,19 +726,25 @@ class ScoringCalculationService
             $rmdResult,
             $pds3Result,
             $tridharmaSummary,
-            $mkSummary
+            $mkSummary,
+            $project
         );
 
         $totalSkorKuantitatif = round(array_sum(array_column($rincianKuantitatif, 'skor_terbobot')), 2);
         $totalBobotKuantitatif = array_sum(array_column($rincianKuantitatif, 'bobot'));
-        $skorMaksimalKuantitatif = round($totalBobotKuantitatif * 4.0, 2);
+
+        // Dengan rumus bobot × (skor/4), skor maksimal sama dengan total bobot.
+        $skorMaksimalKuantitatif = round(
+            $totalBobotKuantitatif * (self::SKALA_SKOR_MAKSIMAL / self::BOBOT_TOTAL_MAKSIMAL),
+            2
+        );
         $persentaseCapaian = $skorMaksimalKuantitatif > 0
             ? round(($totalSkorKuantitatif / $skorMaksimalKuantitatif) * 100.0, 2)
             : 0.0;
 
-        // Proyeksi skala 400 dari proporsi capaian kuantitatif
-        $proyeksiSkala400 = round(($persentaseCapaian / 100.0) * 400.0, 2);
-        $publikasiButir = collect($rincianKuantitatif)->firstWhere('kode_butir', '3.2.C');
+        // Skor kuantitatif sudah berada pada skala 400, tidak perlu diproyeksikan ulang.
+        $proyeksiSkala400 = $totalSkorKuantitatif;
+        $publikasiButir = collect($rincianKuantitatif)->firstWhere('rule', 'publikasi');
         $publikasiSkor = (float) ($publikasiButir['nilai_mentah'] ?? 0.0);
         $thresholdDtpsMet = $totalNa >= 3.5 && ! $minimumNotMet;
         $thresholdPublikasiMet = $publikasiSkor >= 3.5;
@@ -564,6 +759,14 @@ class ScoringCalculationService
             'total_na' => $totalNa,
             'is_simulated' => true,
             'minimum_not_met' => $minimumNotMet,
+            'status_data' => [
+                'nilai_final' => false,
+                'keterangan' => 'RMD, PDS3, dan PJLK masih berupa estimasi sampai field terverifikasi tersedia.',
+                'tridharma_fallback' => (bool) ($tridharmaSummary['_meta']['is_simulation'] ?? false),
+                'mata_kuliah_klasifikasi_otoritatif' => false,
+                'adopsi_mitra' => 'manual',
+                'status_homebase_eksplisit' => count($homebaseDosen) > 0,
+            ],
             'rincian_butir_kuantitatif' => $rincianKuantitatif,
             'ringkasan_kuantitatif' => [
                 'jumlah_butir_terhitung' => count($rincianKuantitatif),
@@ -595,6 +798,7 @@ class ScoringCalculationService
      * @param  array{persentase: float|int, skor: float}  $pds3Result
      * @param  array<string, mixed>  $tridharma
      * @param  array<string, int>  $mkSummary
+     * @param  ProjectAkreditasi|null  $project  Pembatas instrumen saat metadata tersedia
      * @return array<int, array<string, mixed>>
      */
     protected function buildQuantitativeIndicatorsBreakdown(
@@ -603,7 +807,8 @@ class ScoringCalculationService
         array $rmdResult,
         array $pds3Result,
         array $tridharma,
-        array $mkSummary
+        array $mkSummary,
+        ?ProjectAkreditasi $project = null
     ): array {
         $penelitian = $tridharma['penelitian'] ?? [];
         $pkm = $tridharma['pkm'] ?? [];
@@ -617,89 +822,94 @@ class ScoringCalculationService
         $diferensiasiScore = $this->calculateDiferensiasiScore($kerjasamaAktif);
         $suplemenScore = $this->calculateSuplemenScore($mkSummary, $hki);
 
-        return [
-            [
-                'kode_butir' => '2.2.A',
-                'elemen' => 'Dosen Tetap (DTPR), Rasio RMD, S3, & Jabatan Akademik',
-                'bobot' => 9,
+        // Kode butir dan bobot tidak ditulis di sini; keduanya dibaca dari
+        // Indikator. Peta rule hanya memilih kalkulator yang sesuai metadata.
+        $nilaiPerRule = [
+            'dosen' => [
                 'nilai_mentah' => $totalNaDosen,
-                'skor_terbobot' => round(9 * $totalNaDosen, 2),
                 'sumber_data' => 'API Tridharma (/api/dosen) & Akademik (/api/mahasiswa)',
                 'formula' => "DTH={$totalDth}; RMD={$rmdResult['nilai']} (skor {$rmdResult['skor']}); S3={$pds3Result['persentase']}% (skor {$pds3Result['skor']})",
+                'catatan' => 'RMD/PDS3/PJLK masih estimasi, bukan angka final.',
             ],
-            [
-                'kode_butir' => '3.2.A',
-                'elemen' => 'Pelaksanaan Kegiatan Penelitian Dosen Sesuai Roadmap',
-                'bobot' => 8,
+            'penelitian' => [
                 'nilai_mentah' => $penelitianScore['skor_pelaksanaan'],
-                'skor_terbobot' => round(8 * $penelitianScore['skor_pelaksanaan'], 2),
                 'sumber_data' => 'API Tridharma (/api/kegiatan?id_jenis_kegiatan=1)',
                 'formula' => $penelitianScore['formula_pelaksanaan'],
             ],
-            [
-                'kode_butir' => '3.2.B',
-                'elemen' => 'Pelibatan Mahasiswa dalam Penelitian Dosen',
-                'bobot' => 6,
+            'penelitian_mahasiswa' => [
                 'nilai_mentah' => $penelitianScore['skor_mahasiswa'],
-                'skor_terbobot' => round(6 * $penelitianScore['skor_mahasiswa'], 2),
                 'sumber_data' => 'API Tridharma (/api/kegiatan relasi anggota)',
                 'formula' => $penelitianScore['formula_mahasiswa'],
             ],
-            [
-                'kode_butir' => '3.2.C',
-                'elemen' => 'Produktivitas Publikasi Ilmiah (Scopus/SINTA/IEEE) & HKI',
-                'bobot' => 18,
+            'publikasi' => [
                 'nilai_mentah' => $publikasiScore['skor'],
-                'skor_terbobot' => round(18 * $publikasiScore['skor'], 2),
                 'sumber_data' => 'API Tridharma (/api/luaran)',
                 'formula' => $publikasiScore['formula'],
+                'catatan' => 'Taksonomi eksplisit '.count(self::JENIS_LUARAN_TAKSONOMI).' jenis luaran; adopsi mitra diisi manual.',
             ],
-            [
-                'kode_butir' => '4.2.A',
-                'elemen' => 'Pelaksanaan Pengabdian kepada Masyarakat (PkM) Dosen',
-                'bobot' => 7,
+            'pkm' => [
                 'nilai_mentah' => $pkmScore['skor_pelaksanaan'],
-                'skor_terbobot' => round(7 * $pkmScore['skor_pelaksanaan'], 2),
                 'sumber_data' => 'API Tridharma (/api/kegiatan?id_jenis_kegiatan=2)',
                 'formula' => $pkmScore['formula_pelaksanaan'],
             ],
-            [
-                'kode_butir' => '4.2.B',
-                'elemen' => 'Pelibatan Mahasiswa dalam Kegiatan PkM',
-                'bobot' => 6,
+            'pkm_mahasiswa' => [
                 'nilai_mentah' => $pkmScore['skor_mahasiswa'],
-                'skor_terbobot' => round(6 * $pkmScore['skor_mahasiswa'], 2),
                 'sumber_data' => 'API Tridharma (/api/kegiatan relasi anggota)',
                 'formula' => $pkmScore['formula_mahasiswa'],
             ],
-            [
-                'kode_butir' => '4.2.C',
-                'elemen' => 'Dampak & Luaran PkM (Publikasi PkM & HKI Teknologi Tepat Guna)',
-                'bobot' => 15,
+            'luaran_pkm' => [
                 'nilai_mentah' => $pkmScore['skor_luaran'],
-                'skor_terbobot' => round(15 * $pkmScore['skor_luaran'], 2),
                 'sumber_data' => 'API Tridharma (/api/luaran)',
                 'formula' => $pkmScore['formula_luaran'],
+                'catatan' => 'Adopsi/pemanfaatan mitra harus dibuktikan manual.',
             ],
-            [
-                'kode_butir' => '6.2',
-                'elemen' => 'Pelaksanaan Tridarma Khas Keilmuan & Kemitraan DUDIKA',
-                'bobot' => 8,
+            'kerjasama' => [
                 'nilai_mentah' => $diferensiasiScore['skor'],
-                'skor_terbobot' => round(8 * $diferensiasiScore['skor'], 2),
-                'sumber_data' => 'API Tridharma (/api/kerja-sama)',
+                'sumber_data' => 'API Tridharma (/api/kerja-sama, /api/v1/kerjasama/aktif)',
                 'formula' => $diferensiasiScore['formula'],
-            ],
-            [
-                'kode_butir' => 'Suplemen 1-5',
-                'elemen' => 'Suplemen Program Sarjana Infokom (Inti, Domain TRK, Math, Capstone, Produk)',
-                'bobot' => 20,
-                'nilai_mentah' => $suplemenScore['skor'],
-                'skor_terbobot' => round(20 * $suplemenScore['skor'], 2),
-                'sumber_data' => 'API Akademik (/api/mata-kuliah) & Tridharma (/api/luaran)',
-                'formula' => $suplemenScore['formula'],
+                'catatan' => '/api/aktivitas-kerja-sama live tetapi kosong; belum dipakai sebagai angka final.',
             ],
         ];
+
+        foreach ($suplemenScore['per_suplemen'] as $kodeSuplemen => $detailSuplemen) {
+            $rule = self::AUTO_SCORING_RULES[$this->normalizeKodeButir($kodeSuplemen)];
+            $nilaiPerRule[$rule] = $detailSuplemen;
+        }
+
+        $rincian = [];
+        foreach ($this->resolveAutoScoringIndikators($project) as $indikator) {
+            $kodeButir = $this->indikatorKodeButir($indikator);
+            $kodeNormal = $this->normalizeKodeButir($kodeButir);
+            if ($kodeNormal === null || ! isset(self::AUTO_SCORING_RULES[$kodeNormal])) {
+                continue;
+            }
+
+            $rule = self::AUTO_SCORING_RULES[$kodeNormal];
+            $nilai = $nilaiPerRule[$rule];
+            $bobot = (float) $indikator->bobot;
+            $kodeButirTersedia = trim((string) ($indikator->kode_butir ?? '')) !== '';
+
+            $rincian[] = [
+                'id_indikator' => (int) $indikator->id,
+                'kode_butir' => $kodeButir,
+                'kode_indikator' => (string) $indikator->kode_indikator,
+                'sumber_kode' => $kodeButirTersedia ? 'kode_butir' : 'kode_indikator_fallback',
+                'elemen' => (string) ($indikator->deskripsi_indikator ?: $kodeButir),
+                'rule' => $rule,
+                'bobot' => $bobot,
+                'nilai_mentah' => $nilai['nilai_mentah'],
+                'skor_terbobot' => $this->calculateWeightedScore($bobot, $nilai['nilai_mentah']),
+                'sumber_data' => $nilai['sumber_data'] ?? '',
+                'formula' => $nilai['formula'] ?? '',
+                'klasifikasi' => $nilai['klasifikasi'] ?? null,
+                'klasifikasi_otoritatif' => (bool) ($nilai['klasifikasi_otoritatif'] ?? true),
+                'butuh_verifikasi_manual' => (bool) ($nilai['butuh_verifikasi_manual'] ?? false),
+                'catatan' => $nilai['catatan'] ?? null,
+                'nilai_final' => false,
+            ];
+        }
+
+        return $rincian;
     }
 
     /**
@@ -747,15 +957,36 @@ class ScoringCalculationService
         $paten = (int) ($hki['paten_terdaftar'] ?? 0);
         $hakCipta = (int) ($hki['hak_cipta_program_komputer'] ?? 0);
 
+        // Jika data luaran mentah tersedia, pakai taksonomi eksplisit 15 jenis
+        // luaran terverifikasi alih-alih menebak dari nama atau indeksasi.
+        $luaranItems = $publikasi['luaran_items'] ?? [];
+        $taksonomi = [];
+        if (is_array($luaranItems) && $luaranItems !== []) {
+            foreach ($luaranItems as $item) {
+                $kategori = $this->normalisasiJenisLuaran((string) data_get($item, 'jenis_luaran.nama_jenis_luaran', ''));
+                if ($kategori !== null) {
+                    $taksonomi[$kategori] = ($taksonomi[$kategori] ?? 0) + 1;
+                }
+            }
+            $scopus = $taksonomi['internasional'] ?? 0;
+            $sinta = $taksonomi['nasional'] ?? 0;
+            $ieee = $taksonomi['prosiding'] ?? 0;
+        }
+
         $divisor = max(1, $totalDth);
         $poinTertimbang = ($scopus * 3.0) + ($sinta * 1.0) + ($ieee * 1.5) + ($paten * 3.0) + ($hakCipta * 1.0);
         $rasioProduktivitas = $poinTertimbang / $divisor;
 
         $skor = min(4.0, round(1.5 + min(2.5, $rasioProduktivitas * 0.35), 2));
 
+        $sumberTaksonomi = $taksonomi !== []
+            ? 'Taksonomi eksplisit '.count(self::JENIS_LUARAN_TAKSONOMI).' jenis luaran; '
+            : '';
+
         return [
             'skor' => $skor,
-            'formula' => "Scopus={$scopus}, SINTA={$sinta}, IEEE={$ieee}, Paten={$paten}, Hak Cipta={$hakCipta} (Indeks/DTPS=".round($rasioProduktivitas, 2).')',
+            'formula' => $sumberTaksonomi."Scopus={$scopus}, SINTA={$sinta}, IEEE={$ieee}, Paten={$paten}, Hak Cipta={$hakCipta} (Indeks/DTPS=".round($rasioProduktivitas, 2).')',
+            'adopsi_mitra' => 'manual',
         ];
     }
 
@@ -812,36 +1043,69 @@ class ScoringCalculationService
     }
 
     /**
-     * Menghitung skor Suplemen 1-5 (Kurikulum Inti, Domain TRK, Matematika, Capstone, & Produk Terapan).
+     * Menghitung skor Suplemen 1-5 sebagai lima butir terpisah.
+     *
+     * Klasifikasi mata kuliah API belum memiliki field kategori resmi,
+     * sehingga hasilnya ditandai sebagai fallback non-otoritatif. Kode butir
+     * tetap diambil dari metadata Indikator saat menyusun rincian.
      *
      * @param  array<string, int>  $mkSummary
      * @param  array<string, mixed>  $hki
-     * @return array{skor: float, formula: string}
+     * @return array{skor: float, formula: string, per_suplemen: array<string, array<string, mixed>>}
      */
     protected function calculateSuplemenScore(array $mkSummary, array $hki): array
     {
-        $terpenuhi = 0;
-        if (($mkSummary['mk_inti_komputasi'] ?? 0) >= 5) {
-            $terpenuhi++;
-        }
-        if (($mkSummary['mk_domain_trk'] ?? 0) >= 3) {
-            $terpenuhi++;
-        }
-        if (($mkSummary['mk_matematika'] ?? 0) >= 2) {
-            $terpenuhi++;
-        }
-        if (($mkSummary['mk_capstone'] ?? 0) >= 1) {
-            $terpenuhi++;
-        }
-        if (((int) ($hki['hak_cipta_program_komputer'] ?? 0) + (int) ($hki['paten_terdaftar'] ?? 0)) >= 1) {
-            $terpenuhi++;
-        }
+        $inti = (int) ($mkSummary['mk_inti_komputasi'] ?? 0);
+        $domain = (int) ($mkSummary['mk_domain_trk'] ?? 0);
+        $matematika = (int) ($mkSummary['mk_matematika'] ?? 0);
+        $capstone = (int) ($mkSummary['mk_capstone'] ?? 0);
+        $hkiCount = (int) ($hki['hak_cipta_program_komputer'] ?? 0) + (int) ($hki['paten_terdaftar'] ?? 0);
 
-        $skor = round(($terpenuhi / 5.0) * 4.0, 2);
+        $klasifikasiFallback = [
+            'klasifikasi' => 'regex_fallback',
+            'klasifikasi_otoritatif' => false,
+        ];
+
+        $perSuplemen = [
+            'Suplemen 1' => $klasifikasiFallback + [
+                'nilai_mentah' => min(4.0, round(($inti / 5.0) * 4.0, 2)),
+                'sumber_data' => 'API Akademik (/api/mata-kuliah)',
+                'formula' => "MK inti komputasi={$inti} dari target 5",
+            ],
+            'Suplemen 2' => $klasifikasiFallback + [
+                'nilai_mentah' => min(4.0, round(($domain / 3.0) * 4.0, 2)),
+                'sumber_data' => 'API Akademik (/api/mata-kuliah)',
+                'formula' => "MK domain TRK={$domain} dari target 3",
+            ],
+            'Suplemen 3' => $klasifikasiFallback + [
+                'nilai_mentah' => min(4.0, round(($matematika / 2.0) * 4.0, 2)),
+                'sumber_data' => 'API Akademik (/api/mata-kuliah)',
+                'formula' => "MK matematika={$matematika} dari target 2",
+            ],
+            'Suplemen 4' => $klasifikasiFallback + [
+                'nilai_mentah' => min(4.0, round(($capstone / 1.0) * 4.0, 2)),
+                'sumber_data' => 'API Akademik (/api/mata-kuliah)',
+                'formula' => "MK capstone/proyek={$capstone} dari target 1",
+            ],
+            'Suplemen 5' => [
+                'nilai_mentah' => min(4.0, round(($hkiCount / 1.0) * 4.0, 2)),
+                'sumber_data' => 'API Tridharma (/api/luaran)',
+                'formula' => "Luaran HKI/produk={$hkiCount} dari target 1",
+                'butuh_verifikasi_manual' => true,
+                'catatan' => 'Adopsi/pemanfaatan mitra tidak punya field eksplisit; wajib bukti manual.',
+            ],
+        ];
+
+        $totalSkor = array_sum(array_column($perSuplemen, 'nilai_mentah'));
 
         return [
-            'skor' => $skor,
-            'formula' => "Terpenuhi {$terpenuhi}/5 komponen suplemen (Inti={$mkSummary['mk_inti_komputasi']}, Domain={$mkSummary['mk_domain_trk']}, Math={$mkSummary['mk_matematika']}, Capstone={$mkSummary['mk_capstone']})",
+            'skor' => round($totalSkor / count($perSuplemen), 2),
+            'formula' => 'Suplemen 1='.$perSuplemen['Suplemen 1']['nilai_mentah']
+                .', 2='.$perSuplemen['Suplemen 2']['nilai_mentah']
+                .', 3='.$perSuplemen['Suplemen 3']['nilai_mentah']
+                .', 4='.$perSuplemen['Suplemen 4']['nilai_mentah']
+                .', 5='.$perSuplemen['Suplemen 5']['nilai_mentah'],
+            'per_suplemen' => $perSuplemen,
         ];
     }
 

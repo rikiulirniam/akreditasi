@@ -37,7 +37,7 @@ class DashboardMetricsTest extends TestCase
 
         $this->token = app(JwtService::class)->generateToken([
             'sub' => '20',
-            'nama' => 'Kaprodi TRK',
+            'nama' => 'Kaprodi Sarjana',
             'email' => 'kaprodi@example.test',
             'role' => 'KAPRODI',
             'permissions' => ['*'],
@@ -49,7 +49,7 @@ class DashboardMetricsTest extends TestCase
             'nomor_versi' => '2.1',
             'tanggal_berlaku' => '2026-01-25',
         ]);
-        $jenjang = Jenjang::create(['nama_jenjang' => 'Sarjana Terapan']);
+        $jenjang = Jenjang::create(['nama_jenjang' => 'Sarjana']);
         $version->jenjangs()->attach($jenjang->id, ['status_aktif' => true]);
         $jenisInstrumen = JenisInstrumen::create([
             'nama_jenis' => 'Instrumen APS untuk Status Terakreditasi Unggul',
@@ -65,7 +65,7 @@ class DashboardMetricsTest extends TestCase
             'id_versi_instrumen' => $version->id,
             'id_jenjang' => $jenjang->id,
             'id_jenis_instrumen' => $jenisInstrumen->id,
-            'nama_project' => 'Akreditasi Program Studi TRK '.now()->year,
+            'nama_project' => 'Akreditasi Program Studi Sarjana '.now()->year,
             'tahun_target_submit' => now()->year,
             'status_project' => 'Draft',
         ]);
@@ -163,7 +163,7 @@ class DashboardMetricsTest extends TestCase
             ->assertJsonPath('data.id_versi_instrumen', $this->project->id_versi_instrumen)
             ->assertJsonPath('data.id_jenjang', $this->project->id_jenjang)
             ->assertJsonPath('data.id_jenis_instrumen', $this->project->id_jenis_instrumen)
-            ->assertJsonPath('data.nama_project', 'Akreditasi Program Studi TRK '.now()->year)
+            ->assertJsonPath('data.nama_project', 'Akreditasi Program Studi Sarjana '.now()->year)
             ->assertJsonPath('data.tahun_target_submit', now()->year)
             ->assertJsonPath('data.status_project', 'Draft');
     }

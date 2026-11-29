@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\Akreditasi\MappingTimAkreditasiController;
 use App\Http\Controllers\Api\Akreditasi\ProjectAkreditasiController;
 use App\Http\Controllers\Api\Akreditasi\SelfAssessmentController;
 use App\Http\Controllers\Api\Akreditasi\TemplateNarasiController;
+use App\Http\Controllers\Api\Akreditasi\TemplateNarasiIndikatorController;
 use App\Http\Controllers\Api\CompositeProjectController;
 use App\Http\Controllers\Api\Dashboard\DashboardProgressController;
 use App\Http\Controllers\Api\ExternalApiController;
@@ -17,6 +18,7 @@ use App\Http\Controllers\Api\Master\LembagaAkreditasiController;
 use App\Http\Controllers\Api\Master\RubrikController;
 use App\Http\Controllers\Api\Master\SubkriteriaController;
 use App\Http\Controllers\Api\Master\VersiInstrumenController;
+use App\Http\Controllers\Api\NarasiIndikatorController;
 use App\Http\Controllers\Api\NarasiSubkriteriaController;
 use App\Http\Controllers\Api\Sarpras\DataSaranaProdiController;
 use App\Http\Controllers\Api\Sarpras\DataSarprasProdiController;
@@ -182,11 +184,19 @@ Route::prefix('v1')->middleware('jwt.auth')->group(function () {
         Route::get('projects/{id}/review-summary', [SelfAssessmentController::class, 'reviewSummary']);
         Route::get('projects/{id}/scoring-result', [SelfAssessmentController::class, 'scoringResult']);
         Route::get('projects/{id}/dashboard-progress', [DashboardProgressController::class, 'dashboardProgress']);
+        Route::get('projects/{id}/validation-overview', [DashboardProgressController::class, 'validationOverview']);
         Route::get('projects/{id}/readiness', [DashboardProgressController::class, 'readiness']);
         Route::get('projects/{id}/composite-overview', [CompositeProjectController::class, 'overview']);
         Route::get('projects/{id}/data-summary', [DataSummaryController::class, 'show']);
+        // DEPRECATED (D4): dipertahankan untuk project Sarjana Terapan lama.
         Route::get('projects/{id}/subkriteria/{subkriteriaId}/narasi-template', [NarasiSubkriteriaController::class, 'showTemplate']);
         Route::get('projects/{id}/indicators/{indicatorId}/evidence', [DashboardProgressController::class, 'showEvidence']);
+
+        // Instrumen Sarjana 2.1 — narasi dan evidence per indikator/butir.
+        Route::get('projects/{id}/indicators/{indicatorId}/narasi-template', [NarasiIndikatorController::class, 'showTemplate']);
+        Route::get('projects/{id}/indicators/{indicatorId}/auto-evidence', [DashboardProgressController::class, 'showIndicatorAutoEvidence']);
+        // Evidence PIC: dosen hanya jika PJ/PIC butir ini (dicek di controller).
+        Route::put('projects/{id}/indicators/{indicatorId}/evidence', [DashboardProgressController::class, 'storeEvidence']);
         Route::get('projects/{id}/scoring-simulation', [ProjectAkreditasiController::class, 'scoringSimulation']);
     });
 
@@ -202,18 +212,29 @@ Route::prefix('v1')->middleware('jwt.auth')->group(function () {
         Route::put('projects/{id}', [ProjectAkreditasiController::class, 'update']);
         Route::patch('projects/{id}', [ProjectAkreditasiController::class, 'update']);
         Route::delete('projects/{id}', [ProjectAkreditasiController::class, 'destroy']);
-        Route::put('projects/{id}/indicators/{indicatorId}/evidence', [DashboardProgressController::class, 'storeEvidence']);
 
         Route::post('projects/{id}/mapping-tim', [ProjectAkreditasiController::class, 'storeMappingTim']);
         Route::post('mapping-tim', [MappingTimAkreditasiController::class, 'store']);
         Route::delete('mapping-tim/{id}', [MappingTimAkreditasiController::class, 'destroy']);
     });
 
+    // DEPRECATED (D4): narasi lama per subkriteria masih dipertahankan.
     Route::put('projects/{id}/subkriteria/{subkriteriaId}/narasi', [NarasiSubkriteriaController::class, 'store'])
         ->middleware('role:administrator,kaprodi,dosen');
 
+    // PUT narasi indikator hanya menerima narasi_pic/link_evidence/catatan_revisi;
+    // controller membatasi dosen pada mapping PJ/PIC dan menolak kalimat_otomatis (409).
+    Route::put('projects/{id}/indicators/{indicatorId}/narasi', [NarasiIndikatorController::class, 'store'])
+        ->middleware('role:administrator,kaprodi,dosen');
+    Route::put('projects/{id}/indicators/{indicatorId}/validasi', [DashboardProgressController::class, 'updateValidation'])
+        ->middleware('role:administrator,kaprodi');
+
     Route::middleware('role:administrator,kaprodi')->group(function () {
         Route::apiResource('narasi-templates', TemplateNarasiController::class);
+        Route::apiResource('narasi-indikator-templates', TemplateNarasiIndikatorController::class);
+
+        Route::post('projects/{id}/auto-evidence/attach', [DashboardProgressController::class, 'attachAutoEvidence']);
+        Route::post('projects/{id}/auto-evidence/refresh', [DashboardProgressController::class, 'refreshAutoEvidence']);
     });
 
     Route::get('mapping-tim', [MappingTimAkreditasiController::class, 'index'])

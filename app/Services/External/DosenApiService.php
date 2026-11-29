@@ -213,6 +213,8 @@ class DosenApiService
             : (isset($dosen['is_homebase']) ? filter_var($dosen['is_homebase'], FILTER_VALIDATE_BOOLEAN) : true);
 
         return [
+            'id_dosen' => $dosen['id_dosen'] ?? ($dosen['id'] ?? null),
+            'id' => $dosen['id'] ?? ($dosen['id_dosen'] ?? null),
             'nip_nidn' => $nipNidn,
             'nidn' => $nipNidn,
             'nama_lengkap' => $namaLengkap,

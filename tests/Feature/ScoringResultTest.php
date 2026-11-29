@@ -77,7 +77,8 @@ class ScoringResultTest extends TestCase
         string $kodeKriteria,
         string $kodeSubkriteria,
         string $kodeIndikator,
-        float $bobot
+        float $bobot,
+        ?string $kategoriAutomasi = null
     ): Indikator {
         $kriteria = Kriteria::firstOrCreate(
             ['id_instrumen' => $instrumen->id, 'kode_kriteria' => $kodeKriteria],
@@ -94,6 +95,7 @@ class ScoringResultTest extends TestCase
             'kode_indikator' => $kodeIndikator,
             'deskripsi_indikator' => 'Deskripsi '.$kodeIndikator,
             'bobot' => $bobot,
+            'kategori_automasi' => $kategoriAutomasi,
         ]);
 
         foreach ([1, 2, 3, 4] as $skor) {
@@ -140,8 +142,8 @@ class ScoringResultTest extends TestCase
     public function test_endpoint_returns_complete_json_structure(): void
     {
         [$project, $instrumen] = $this->createBaseProject();
-        $indA = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.01', 50.0);
-        $indD = $this->createIndikatorWithRubriks($instrumen, 'D', 'D.1', 'IND-D.01', 50.0);
+        $indA = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.01', 200.0);
+        $indD = $this->createIndikatorWithRubriks($instrumen, 'D', 'D.1', 'IND-D.01', 200.0);
 
         $rubrikA = Rubrik::where('id_indikator', $indA->id)->where('skor', 4)->first();
         $rubrikD = Rubrik::where('id_indikator', $indD->id)->where('skor', 4)->first();
@@ -188,13 +190,13 @@ class ScoringResultTest extends TestCase
     }
 
     /**
-     * Test 3: is_simulated bernilai true ketika ada indikator non-data (pajangan) yang belum dinilai.
+     * Test 3: is_simulated bernilai true ketika butir non-data berskor otomatis belum dinilai.
      */
     public function test_is_simulated_true_when_non_data_indicator_unassessed(): void
     {
         [$project, $instrumen] = $this->createBaseProject();
-        // Buat indikator E.1.1 (kode non-data) tanpa penilaian
-        $this->createIndikatorWithRubriks($instrumen, 'E', 'E.1', 'E.1.1', 10.0);
+        // Simulasi mengikuti metadata kategori_automasi, bukan kode D4 statis.
+        $this->createIndikatorWithRubriks($instrumen, 'E', 'E.1', 'E.1.1', 40.0, 'skor otomatis');
 
         $token = $this->generateToken('KAPRODI');
         $response = $this->withHeader('Authorization', 'Bearer '.$token)
@@ -205,7 +207,7 @@ class ScoringResultTest extends TestCase
             ->assertJsonPath('data.detail_simulasi.0.kode_indikator', 'E.1.1')
             ->assertJsonPath('data.detail_simulasi.0.skor_default', 3);
 
-        // Skor 10.0 * 3 = 30.0
+        // Skor 40.0 × (3/4) = 30.0
         $this->assertEquals(30.0, (float) $response->json('data.total_na'));
     }
 
@@ -217,11 +219,11 @@ class ScoringResultTest extends TestCase
         [$project, $instrumen] = $this->createBaseProject();
 
         // Subkriteria A.1: 2 indikator
-        $indA1 = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1.1', 10.0);
-        $indA2 = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1.2', 10.0);
+        $indA1 = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1.1', 40.0);
+        $indA2 = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1.2', 40.0);
 
         // Subkriteria B.1: 1 indikator
-        $indB1 = $this->createIndikatorWithRubriks($instrumen, 'B', 'B.1', 'IND-B.1.1', 20.0);
+        $indB1 = $this->createIndikatorWithRubriks($instrumen, 'B', 'B.1', 'IND-B.1.1', 80.0);
 
         // Nilai indA1 (skor 4) -> terbobot = 40.0; indA2 tidak dinilai (skor 0)
         $rubrikA1 = Rubrik::where('id_indikator', $indA1->id)->where('skor', 4)->first();

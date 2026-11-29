@@ -4,8 +4,12 @@ namespace App\Http\Controllers\Api\Akreditasi;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Akreditasi\StoreMappingTimRequest;
+use App\Models\IndikatorAspek;
 use App\Models\MappingTimAkreditasi;
+use App\Models\NarasiIndikator;
 use App\Models\ProjectAkreditasi;
+use App\Services\External\DosenApiService;
+use App\Services\Narration\NarrationIndikatorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -19,6 +23,11 @@ use Illuminate\Http\Request;
  */
 class MappingTimAkreditasiController extends Controller
 {
+    public function __construct(
+        protected NarrationIndikatorService $narrationService,
+        protected DosenApiService $dosenApiService,
+    ) {}
+
     /**
      * Ambil semua penugasan tim, bisa difilter by project, role, atau user/dosen.
      * Menggunakan local scopes Model untuk Clean Code MVC.
@@ -127,40 +136,51 @@ class MappingTimAkreditasiController extends Controller
     }
 
     /**
-     * Ambil semua indikator yang ditugaskan ke dosen yang sedang login (PJ atau PIC),
-     * beserta status kelengkapan bukti dukungnya.
-     * Menggunakan local scopes Model dan optimasi single query untuk self_assessment (mencegah N+1).
+     * Ambil semua penugasan dosen (PJ/PIC) dengan kontrak narasi dan evidence per indikator.
      *
      * GET /api/v1/dosen/my-assignments
      */
     public function getMyAssignments(Request $request): JsonResponse
     {
         $user = $request->user();
-        $userId = (int) ($user->id ?? $user->getAuthIdentifier());
+        $userId = (int) ($user?->id ?? $user?->getAuthIdentifier());
+        $userIds = $this->resolveAssignmentUserIds($request, $userId);
 
-        // Gunakan scope Model: withDetails, forDosen, assignedRoles, dan excludeNonHandleCriteria
         $mappings = MappingTimAkreditasi::withDetails()
-            ->forDosen($userId)
+            ->whereIn('id_user', $userIds)
             ->assignedRoles()
             ->excludeNonHandleCriteria()
             ->get();
 
-        // Optimasi: Tarik seluruh status self_assessment, evidence indikator, dan narasi subkriteria secara batch (Bebas N+1)
         $projectIds = $mappings->pluck('id_project')->unique()->filter()->values()->all();
         $indikatorIds = $mappings->pluck('id_indikator')->unique()->filter()->values()->all();
         $subkriteriaIds = $mappings->pluck('indikator.id_subkriteria')->unique()->filter()->values()->all();
 
         $statusMaps = MappingTimAkreditasi::getAssignmentStatusMaps($projectIds, $indikatorIds, $subkriteriaIds);
-        $assessedMap = $statusMaps['assessed'];
-        $evidenceMap = $statusMaps['evidence'];
-        $narasiMap = $statusMaps['narasi'];
+        $narasiRows = $statusMaps['narasi_rows'];
+        $evidenceRows = $statusMaps['evidence_rows'];
+        $aspeks = IndikatorAspek::query()
+            ->whereIn('id_indikator', $indikatorIds)
+            ->orderBy('nomor_aspek')
+            ->get()
+            ->groupBy('id_indikator');
 
-        $assignments = $mappings->map(function ($mapping) use ($assessedMap, $evidenceMap, $narasiMap) {
+        $assignments = $mappings->map(function ($mapping) use ($narasiRows, $evidenceRows, $aspeks) {
             $key = "{$mapping->id_project}_{$mapping->id_indikator}";
-            $subKey = "{$mapping->id_project}_{$mapping->indikator?->id_subkriteria}";
-            $hasBukti = isset($assessedMap[$key]);
-            $hasEvidence = $hasBukti || isset($evidenceMap[$key]);
-            $hasNarasi = isset($narasiMap[$subKey]);
+            $indikator = $mapping->indikator;
+            $narasi = $narasiRows[$key] ?? new NarasiIndikator([
+                'id_project' => $mapping->id_project,
+                'id_indikator' => $mapping->id_indikator,
+                'status_kalimat' => 'belum_dibuat',
+            ]);
+
+            $narasiPayload = $this->narrationService->assignmentPayload(
+                $narasi,
+                $indikator,
+                $aspeks->get($mapping->id_indikator, collect()),
+                $evidenceRows[$key] ?? [],
+                true,
+            );
 
             return [
                 'id_mapping' => $mapping->id,
@@ -169,13 +189,12 @@ class MappingTimAkreditasiController extends Controller
                 'nama_project' => $mapping->project?->nama_project,
                 'status_project' => $mapping->project?->status_project,
                 'id_indikator' => $mapping->id_indikator,
-                'kode_indikator' => $mapping->indikator?->kode_indikator,
-                'deskripsi' => $mapping->indikator?->deskripsi_indikator,
-                'bobot' => $mapping->indikator?->bobot,
-                'kriteria' => $mapping->indikator?->subkriteria?->kriteria?->nama_kriteria,
-                'has_bukti' => $hasBukti,
-                'status_narasi' => $hasNarasi ? 'Terisi' : 'Belum Terisi',
-                'status_evidence' => $hasEvidence ? 'Terunggah' : 'Belum Terunggah',
+                'kode_indikator' => $indikator?->kode_indikator,
+                'deskripsi' => $indikator?->deskripsi_indikator,
+                'bobot' => $indikator?->bobot,
+                'kriteria' => $indikator?->subkriteria?->kriteria?->nama_kriteria,
+                'subkriteria' => $indikator?->subkriteria?->kode_subkriteria,
+                ...$narasiPayload,
             ];
         });
 
@@ -188,6 +207,72 @@ class MappingTimAkreditasiController extends Controller
                 'id_user' => (string) $userId,
             ],
         ], 200);
+    }
+
+    /**
+     * ID penugasan di database tidak selalu sama dengan ID akun SSO.
+     * Token yang tervalidasi membawa email/nama; cocokkan ke daftar dosen eksternal lalu
+     * sertakan ID dosen dan ID legacy (100 + id_dosen) yang dipakai seeder lama.
+     *
+     * @return array<int, int>
+     */
+    protected function resolveAssignmentUserIds(Request $request, int $userId): array
+    {
+        $ids = collect([$userId]);
+        $jwtUser = $request->attributes->get('jwt_user', []);
+        $email = strtolower(trim((string) ($jwtUser['email'] ?? '')));
+        $nama = $this->normalizeNama((string) ($jwtUser['nama'] ?? ''));
+
+        if ($email !== '' || $nama !== '') {
+            try {
+                foreach ($this->dosenApiService->getAllDosen() as $dosen) {
+                    if (! is_array($dosen)) {
+                        continue;
+                    }
+
+                    $dosenId = (int) ($dosen['id_dosen'] ?? $dosen['id'] ?? 0);
+                    if ($dosenId < 1) {
+                        continue;
+                    }
+
+                    $dosenEmail = strtolower(trim((string) ($dosen['email'] ?? '')));
+                    $dosenNama = $this->normalizeNama((string) ($dosen['nama_lengkap'] ?? $dosen['nama'] ?? ''));
+                    $emailMatch = $email !== '' && $dosenEmail !== '' && $email === $dosenEmail;
+                    $namaMatch = $nama !== '' && $dosenNama !== ''
+                        && ($nama === $dosenNama || str_contains($dosenNama, $nama) || str_contains($nama, $dosenNama));
+
+                    if ($emailMatch || $namaMatch) {
+                        $ids->push($dosenId, 100 + $dosenId);
+                    }
+                }
+            } catch (\Throwable $e) {
+                // Identitas dari klaim token tetap dipakai bila API dosen tidak tersedia.
+            }
+        }
+
+        return $ids->filter(fn ($id) => is_numeric($id) && (int) $id > 0)
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Normalisasi nama untuk pencocokan nama dengan/ tanpa gelar.
+     */
+    protected function normalizeNama(string $nama): string
+    {
+        $nama = strtolower($nama);
+        $nama = preg_replace('/[^a-z0-9]+/', ' ', $nama) ?? '';
+        $gelar = [
+            'dr', 'prof', 'ir', 'st', 'mt', 'mkom', 'mcs', 'msc', 'mhum', 'phd',
+            'scom', 'skom', 'spd', 'sag', 'sh', 'meng', 'mtd', 'mkt', 'mkom',
+        ];
+
+        return trim(implode(' ', array_filter(
+            explode(' ', $nama),
+            fn (string $token): bool => $token !== '' && ! in_array($token, $gelar, true)
+        )));
     }
 
     /**

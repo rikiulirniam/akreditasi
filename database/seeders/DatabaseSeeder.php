@@ -14,5 +14,7 @@ class DatabaseSeeder extends Seeder
         $this->call(LamInfokomSeeder::class);
 
         $this->call(NarasiTemplateSeeder::class);
+
+        $this->call(SarjanaLamInfokomSeeder::class);
     }
 }

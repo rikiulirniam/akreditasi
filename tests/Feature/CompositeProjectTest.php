@@ -79,7 +79,7 @@ class CompositeProjectTest extends TestCase
                 'id_subkriteria' => $subcriterion->id,
                 'kode_indikator' => 'IND-C.'.$number.'.1',
                 'deskripsi_indikator' => 'Indikator '.$number,
-                'bobot' => 10,
+                'bobot' => 40,
             ]);
 
             if ($number <= 3) {

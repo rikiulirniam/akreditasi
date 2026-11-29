@@ -20,6 +20,20 @@ class Indikator extends Model
         'kode_indikator',
         'deskripsi_indikator',
         'bobot',
+        // Metadata instrumen Sarjana LAM-INFOKOM 2.1 (additive).
+        'kode_butir',
+        'urutan_butir',
+        'elemen_penilaian',
+        'syarat_unggul',
+        'deskripsi_4',
+        'deskripsi_3',
+        'deskripsi_2',
+        'deskripsi_1',
+        'kategori_automasi',
+        'sumber_data',
+        'endpoint',
+        'transformasi',
+        'mode_skoring',
     ];
 
     protected $appends = [
@@ -87,6 +101,10 @@ class Indikator extends Model
         return [
             'id_subkriteria' => 'integer',
             'bobot' => 'decimal:2',
+            'urutan_butir' => 'integer',
+            'sumber_data' => 'array',
+            'endpoint' => 'array',
+            'transformasi' => 'array',
         ];
     }
 
@@ -212,6 +230,31 @@ class Indikator extends Model
     public function projectEvidences(): HasMany
     {
         return $this->hasMany(ProjectIndicatorEvidence::class, 'id_indikator');
+    }
+
+    /**
+     * Template narasi tetap pada level indikator (instrumen Sarjana).
+     */
+    public function templateNarasi(): HasMany
+    {
+        return $this->hasMany(TemplateNarasiIndikator::class, 'id_indikator');
+    }
+
+    /**
+     * Narasi tersimpan per project untuk indikator ini.
+     */
+    public function narasiIndikator(): HasMany
+    {
+        return $this->hasMany(NarasiIndikator::class, 'id_indikator');
+    }
+
+    /**
+     * Aspek bernomor yang dipakai rumus kelengkapan dan Syarat Unggul.
+     */
+    public function aspeks(): HasMany
+    {
+        return $this->hasMany(IndikatorAspek::class, 'id_indikator')
+            ->orderBy('nomor_aspek');
     }
 
     /**

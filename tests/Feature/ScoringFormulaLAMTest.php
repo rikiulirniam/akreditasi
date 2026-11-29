@@ -119,59 +119,55 @@ class ScoringFormulaLAMTest extends TestCase
     }
 
     /**
-     * Uji Kasus 1: Tepat 53 indikator dengan total bobot 100 dan semua skor 4 menghasilkan Total Skor 400 & Terakreditasi Unggul.
+     * Uji Kasus 1: 53 indikator dengan total bobot 400 dan semua skor 4 menghasilkan Total Skor 400 & Unggul.
      */
-    public function test_53_indicators_with_100_total_weight_all_score_4_yields_400_and_unggul(): void
+    public function test_all_rubrik_4_with_total_bobot_400_yields_400_and_unggul(): void
     {
         [$project, $instrumen] = $this->createBaseProject();
 
-        // Susun 53 indikator: 47 indikator bobot 2.0 (94.0) + 6 indikator bobot 1.0 (6.0) = 100.0 bobot total
+        // 46 indikator bobot 8.0 (368) + 6 indikator bobot 4.0 (24) + 1 indikator D bobot 8.0 = 400.
         $allIndikators = [];
 
-        // 46 indikator pada Kriteria A-C (bobot 2.0)
         for ($i = 1; $i <= 46; $i++) {
             $allIndikators[] = $this->createIndikatorWithRubriks(
                 $instrumen,
                 'A',
                 'A.1',
                 sprintf('IND-A.%02d', $i),
-                2.00
+                8.00
             );
         }
 
-        // 6 indikator pada Kriteria B (bobot 1.0)
         for ($i = 1; $i <= 6; $i++) {
             $allIndikators[] = $this->createIndikatorWithRubriks(
                 $instrumen,
                 'B',
                 'B.1',
                 sprintf('IND-B.%02d', $i),
-                1.00
+                4.00
             );
         }
 
-        // 1 indikator pada Kriteria D (bobot 2.0) -> Total indikator = 46 + 6 + 1 = 53 indikator
-        $indikatorD = $this->createIndikatorWithRubriks(
+        $allIndikators[] = $this->createIndikatorWithRubriks(
             $instrumen,
             'D',
             'D.1',
             'IND-D.01',
-            2.00
+            8.00
         );
-        $allIndikators[] = $indikatorD;
 
         $this->assertCount(53, $allIndikators);
         $totalBobot = array_sum(array_map(fn ($i) => (float) $i->bobot, $allIndikators));
-        $this->assertEquals(100.00, $totalBobot);
+        $this->assertEquals(400.00, $totalBobot);
 
-        // Berikan semua skor 4 pada seluruh 53 indikator
+        // Skor terbobot tersimpan = bobot × (4 / 4) = bobot, bukan bobot × 4.
         foreach ($allIndikators as $ind) {
             $rubrik4 = Rubrik::where('id_indikator', $ind->id)->where('skor', 4)->first();
             SelfAssessment::create([
                 'id_project' => $project->id,
                 'id_indikator' => $ind->id,
                 'id_rubrik' => $rubrik4->id,
-                'skor_terbobot' => round($ind->bobot * 4, 2),
+                'skor_terbobot' => round((float) $ind->bobot * (4 / ScoringCalculationService::SKOR_RUBRIK_MAKSIMAL), 2),
                 'catatan_reviewer' => 'Sangat memuaskan',
             ]);
         }
@@ -190,6 +186,11 @@ class ScoringFormulaLAMTest extends TestCase
             ->assertJsonPath('data.jumlah_belum_dinilai', 0)
             ->assertJsonPath('data.persentase_kelengkapan', 100);
 
+        $rincian = collect($response->json('data.rincian_kriteria'))
+            ->flatMap(fn (array $kriteria) => $kriteria['indikator'])
+            ->keyBy('kode_indikator');
+        $this->assertEquals(8.0, (float) $rincian['IND-A.01']['skor_terbobot']);
+        $this->assertEquals(4.0, (float) $rincian['IND-B.01']['skor_terbobot']);
         $this->assertEmpty($response->json('data.butir_di_bawah_target'));
     }
 
@@ -200,8 +201,8 @@ class ScoringFormulaLAMTest extends TestCase
     {
         [$project, $instrumen] = $this->createBaseProject();
 
-        // 1 Indikator Kriteria A (bobot 95.0) dengan skor 4 -> skor = 380.0
-        $indA = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1', 95.00);
+        // 1 Indikator Kriteria A (bobot 370.0) dengan skor 4 -> skor = 370.0
+        $indA = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1', 370.00);
         $rubrikA4 = Rubrik::where('id_indikator', $indA->id)->where('skor', 4)->first();
         SelfAssessment::create([
             'id_project' => $project->id,
@@ -209,8 +210,8 @@ class ScoringFormulaLAMTest extends TestCase
             'id_rubrik' => $rubrikA4->id,
         ]);
 
-        // 1 Indikator Kriteria D (bobot 5.0) dengan skor 2 (gagal threshold D, karena butuh >= 3)
-        $indD = $this->createIndikatorWithRubriks($instrumen, 'D', 'D.1', 'IND-D.1', 5.00);
+        // 1 Indikator Kriteria D (bobot 30.0) dengan skor 2 (gagal threshold D, karena butuh >= 3)
+        $indD = $this->createIndikatorWithRubriks($instrumen, 'D', 'D.1', 'IND-D.1', 30.00);
         $rubrikD2 = Rubrik::where('id_indikator', $indD->id)->where('skor', 2)->first();
         SelfAssessment::create([
             'id_project' => $project->id,
@@ -218,14 +219,14 @@ class ScoringFormulaLAMTest extends TestCase
             'id_rubrik' => $rubrikD2->id,
         ]);
 
-        // Total skor = (95 * 4) + (5 * 2) = 380 + 10 = 390.0 (melebihi 361)
+        // Total skor = 370 × (4/4) + 30 × (2/4) = 370 + 15 = 385.0 (melebihi 361)
         $token = $this->generateToken('KAPRODI');
 
         $response = $this->withHeader('Authorization', 'Bearer '.$token)
             ->getJson("/api/v1/projects/{$project->id}/review-summary");
 
         $response->assertStatus(200)
-            ->assertJsonPath('data.total_skor', 390)
+            ->assertJsonPath('data.total_skor', 385)
             ->assertJsonPath('data.threshold_kriteria_d.terpenuhi', false)
             ->assertJsonPath('data.predikat', ScoringCalculationService::PREDIKAT_BAIK_SEKALI);
     }
@@ -237,12 +238,12 @@ class ScoringFormulaLAMTest extends TestCase
     {
         [$project, $instrumen] = $this->createBaseProject();
 
-        // Bobot 100 dengan skor 3.2 (misal 80 bobot skor 3 = 240, 20 bobot skor 4 = 80 -> total = 320)
-        $ind1 = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1', 80.00);
-        $ind2 = $this->createIndikatorWithRubriks($instrumen, 'D', 'D.1', 'IND-D.1', 20.00);
+        // 250 × (4/4) + 100 × (3/4) = 250 + 75 = 325.0
+        $ind1 = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1', 250.00);
+        $ind2 = $this->createIndikatorWithRubriks($instrumen, 'D', 'D.1', 'IND-D.1', 100.00);
 
-        $rubrik1 = Rubrik::where('id_indikator', $ind1->id)->where('skor', 3)->first();
-        $rubrik2 = Rubrik::where('id_indikator', $ind2->id)->where('skor', 4)->first();
+        $rubrik1 = Rubrik::where('id_indikator', $ind1->id)->where('skor', 4)->first();
+        $rubrik2 = Rubrik::where('id_indikator', $ind2->id)->where('skor', 3)->first();
 
         SelfAssessment::create(['id_project' => $project->id, 'id_indikator' => $ind1->id, 'id_rubrik' => $rubrik1->id]);
         SelfAssessment::create(['id_project' => $project->id, 'id_indikator' => $ind2->id, 'id_rubrik' => $rubrik2->id]);
@@ -253,7 +254,7 @@ class ScoringFormulaLAMTest extends TestCase
             ->getJson("/api/v1/projects/{$project->id}/review-summary");
 
         $response->assertStatus(200)
-            ->assertJsonPath('data.total_skor', 320)
+            ->assertJsonPath('data.total_skor', 325)
             ->assertJsonPath('data.predikat', ScoringCalculationService::PREDIKAT_BAIK_SEKALI);
     }
 
@@ -264,8 +265,8 @@ class ScoringFormulaLAMTest extends TestCase
     {
         [$project, $instrumen] = $this->createBaseProject();
 
-        $ind = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1', 80.00);
-        $rubrik = Rubrik::where('id_indikator', $ind->id)->where('skor', 3)->first(); // 80 * 3 = 240.0
+        $ind = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1', 300.00);
+        $rubrik = Rubrik::where('id_indikator', $ind->id)->where('skor', 3)->first(); // 300 × (3/4) = 225.0
         SelfAssessment::create(['id_project' => $project->id, 'id_indikator' => $ind->id, 'id_rubrik' => $rubrik->id]);
 
         $token = $this->generateToken('DOSEN');
@@ -274,7 +275,7 @@ class ScoringFormulaLAMTest extends TestCase
             ->getJson("/api/v1/projects/{$project->id}/review-summary");
 
         $response->assertStatus(200)
-            ->assertJsonPath('data.total_skor', 240)
+            ->assertJsonPath('data.total_skor', 225)
             ->assertJsonPath('data.predikat', ScoringCalculationService::PREDIKAT_BAIK);
     }
 
@@ -285,8 +286,8 @@ class ScoringFormulaLAMTest extends TestCase
     {
         [$project, $instrumen] = $this->createBaseProject();
 
-        $ind = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1', 50.00);
-        $rubrik = Rubrik::where('id_indikator', $ind->id)->where('skor', 3)->first(); // 50 * 3 = 150.0
+        $ind = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1', 200.00);
+        $rubrik = Rubrik::where('id_indikator', $ind->id)->where('skor', 3)->first(); // 200 × (3/4) = 150.0
         SelfAssessment::create(['id_project' => $project->id, 'id_indikator' => $ind->id, 'id_rubrik' => $rubrik->id]);
 
         $token = $this->generateToken('ADMINISTRATOR');
@@ -306,7 +307,7 @@ class ScoringFormulaLAMTest extends TestCase
     {
         [$project, $instrumen] = $this->createBaseProject();
 
-        $indDinilai = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1', 10.00);
+        $indDinilai = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1', 20.00);
         $indBelumDinilai = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.2', 20.00);
 
         $rubrik3 = Rubrik::where('id_indikator', $indDinilai->id)->where('skor', 3)->first();
@@ -322,7 +323,7 @@ class ScoringFormulaLAMTest extends TestCase
             ->getJson("/api/v1/projects/{$project->id}/review-summary");
 
         $response->assertStatus(200)
-            ->assertJsonPath('data.total_skor', 30) // 10 * 3 = 30.0; butir belum dinilai = 0.0
+            ->assertJsonPath('data.total_skor', 15) // 20 × (3/4) = 15.0; butir belum dinilai = 0.0
             ->assertJsonPath('data.jumlah_total', 2)
             ->assertJsonPath('data.jumlah_dinilai', 1)
             ->assertJsonPath('data.jumlah_belum_dinilai', 1)
@@ -366,6 +367,7 @@ class ScoringFormulaLAMTest extends TestCase
         $this->assertCount(1, $underTarget);
         $this->assertEquals('IND-RENDAH', $underTarget[0]['kode_indikator']);
         $this->assertEquals(2, $underTarget[0]['skor_rubrik']);
+        $this->assertEquals(2.5, (float) $underTarget[0]['skor_terbobot']); // 5 × (2/4)
         $this->assertEquals('Dokumen belum lengkap', $underTarget[0]['catatan_reviewer']);
     }
 
@@ -440,7 +442,7 @@ class ScoringFormulaLAMTest extends TestCase
 
         $token = $this->generateToken('KAPRODI');
 
-        // Submit assessment: skor terbobot otomatis = 3.50 * 3 = 10.50
+        // Submit assessment: skor terbobot otomatis = 3.50 × (3/4) = 2.63
         $response = $this->withHeader('Authorization', 'Bearer '.$token)
             ->postJson('/api/v1/self-assessment', [
                 'id_project' => $project->id,
@@ -451,14 +453,14 @@ class ScoringFormulaLAMTest extends TestCase
             ]);
 
         $response->assertStatus(200)
-            ->assertJsonPath('data.skor_terbobot', '10.50')
+            ->assertJsonPath('data.skor_terbobot', '2.63')
             ->assertJsonPath('data.id_rubrik', $rubrik3->id);
 
         $this->assertDatabaseHas('self_assessment', [
             'id_project' => $project->id,
             'id_indikator' => $ind->id,
             'id_rubrik' => $rubrik3->id,
-            'skor_terbobot' => 10.50,
+            'skor_terbobot' => 2.63,
         ]);
     }
 
@@ -491,14 +493,15 @@ class ScoringFormulaLAMTest extends TestCase
     }
 
     /**
-     * Uji Kasus 11: Indikator non-data (pajangan) yang belum dinilai otomatis menggunakan SKOR_DEFAULT_SIMULASI (3) dan mengaktifkan flag is_simulated.
+     * Uji Kasus 11: butir ber-API yang belum dinilai memakai skor default simulasi;
+     * kode D4 statis tidak dipakai lagi sebagai penentu simulasi instrumen Sarjana.
      */
-    public function test_non_data_indicators_use_default_simulation_score(): void
+    public function test_metadata_based_simulation_score_and_no_static_d4_code(): void
     {
         [$project, $instrumen] = $this->createBaseProject();
 
-        // 1 Indikator data riil dinilai skor 4 (bobot 10.0 -> skor terbobot 40.0)
-        $indData = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1', 10.00);
+        // Butir ber-API dinilai skor 4 (bobot 20.0 -> skor terbobot 20.0)
+        $indData = $this->createIndikatorWithRubriks($instrumen, 'A', 'A.1', 'IND-A.1', 20.00);
         $rubrik4 = Rubrik::where('id_indikator', $indData->id)->where('skor', 4)->first();
         SelfAssessment::create([
             'id_project' => $project->id,
@@ -506,7 +509,10 @@ class ScoringFormulaLAMTest extends TestCase
             'id_rubrik' => $rubrik4->id,
         ]);
 
-        // 1 Indikator non-data (pajangan E.1.1) belum dinilai (bobot 5.0)
+        // Butir ber-API belum dinilai (bobot 4.0 -> 4 × (3/4) = 3.0)
+        $this->createIndikatorWithRubriks($instrumen, 'B', 'B.1', '2.2.A', 4.00);
+
+        // Kode D4 statis tidak boleh memicu simulasi pada instrumen Sarjana.
         $this->createIndikatorWithRubriks($instrumen, 'E', 'E.1', 'E.1.1', 5.00);
 
         $token = $this->generateToken('ADMINISTRATOR');
@@ -514,12 +520,13 @@ class ScoringFormulaLAMTest extends TestCase
         $response = $this->withHeader('Authorization', 'Bearer '.$token)
             ->getJson("/api/v1/projects/{$project->id}/review-summary");
 
-        // Total skor = (10 * 4) + (5 * 3) = 40 + 15 = 55
         $response->assertStatus(200)
-            ->assertJsonPath('data.total_skor', 55)
+            ->assertJsonPath('data.total_skor', 23)
             ->assertJsonPath('data.is_simulated', true)
             ->assertJsonCount(1, 'data.detail_simulasi')
-            ->assertJsonPath('data.detail_simulasi.0.kode_indikator', 'E.1.1')
+            ->assertJsonPath('data.detail_simulasi.0.kode_indikator', '2.2.A')
             ->assertJsonPath('data.detail_simulasi.0.skor_default', 3);
+
+        $this->assertDatabaseCount('self_assessment', 1);
     }
 }
