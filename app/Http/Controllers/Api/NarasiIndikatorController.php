@@ -47,17 +47,15 @@ class NarasiIndikatorController extends Controller
             ->where('id_indikator', $indikator->id)
             ->first();
         $kategori = strtolower((string) ($indikator->kategori_automasi ?? ''));
-        $template = TemplateNarasiIndikator::resolveFor(
-            $indikator,
-            $this->narrationService->kategoriDataFor($indikator, $kategori),
-        );
+        $kategoriData = $this->narrationService->kategoriDataFor($indikator, $kategori);
+        $template = TemplateNarasiIndikator::resolveFor($indikator, $kategoriData);
         $snapshot = $narasi !== null ? (array) $narasi->data_snapshot : [];
         $evaluasi = $this->narrationService->evaluate($indikator, $snapshot, $indikator->aspeks);
 
         $kalimatOtomatis = $narasi?->kalimat_otomatis;
         $statusKalimat = $narasi?->status_kalimat ?: 'belum_dibuat';
-        if ($narasi === null && $template !== null) {
-            $rendered = $this->narrationService->renderKalimat($indikator, $template, [], $evaluasi, $kategori);
+        if ($narasi === null) {
+            $rendered = $this->narrationService->renderKalimat($indikator, $template, [], $evaluasi, $kategoriData);
             $kalimatOtomatis = $rendered['kalimat_otomatis'];
             $statusKalimat = $rendered['status_kalimat'];
         }
@@ -70,6 +68,25 @@ class NarasiIndikatorController extends Controller
             'id_project' => $project->id,
             'id_indikator' => $indikator->id,
             'kode_butir' => (string) ($indikator->kode_butir ?? $indikator->kode_indikator ?? ''),
+            'template' => $template === null ? null : [
+                'id' => $template->id,
+                'id_indikator' => $template->id_indikator,
+                'kategori_data' => $template->kategori_data,
+                'nama_template' => $template->nama_template,
+                'template_tersedia' => $template->template_tersedia,
+                'template_tidak_tersedia' => $template->template_tidak_tersedia,
+                'template_kalimat_otomatis' => $template->template_kalimat_otomatis,
+                'field_mapping' => $template->field_mapping ?? [],
+                'aspek_mapping' => $template->aspek_mapping ?? [],
+                'sumber_data' => $template->sumber_data ?? [],
+                'endpoint' => $template->endpoint ?? [],
+                'prioritas' => $template->prioritas,
+                'is_active' => $template->is_active,
+            ],
+            'template_fallback' => $template === null,
+            'alasan_fallback' => $template === null
+                ? 'Template narasi untuk indikator ini belum tersedia. Narasi PIC dapat diisi manual.'
+                : null,
             'kalimat_otomatis' => $kalimatOtomatis,
             'aspek' => $evaluasi['detail'],
             'syarat_unggul' => $evaluasi['syarat_unggul_teks'],

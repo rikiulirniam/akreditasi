@@ -29,6 +29,11 @@ class DataSummaryController extends Controller
 
         $prodi = $this->prodiApiService->getProdiById($project->id_prodi);
         $mahasiswa = $this->prodiApiService->getMahasiswaAktifSummary();
+        $lulusan = $this->prodiApiService->getLulusanRingkasan(
+            (int) $project->id_prodi,
+            $project->tahun_target_submit === null ? null : (int) $project->tahun_target_submit
+        );
+        $lulusanMeta = $lulusan['_meta'] ?? [];
         $dosen = $this->dosenApiService->getDtpsProfile();
         $tridharma = $this->tridharmaApiService->getSummary();
         $tridharmaMeta = $tridharma['_meta'] ?? [];
@@ -49,6 +54,17 @@ class DataSummaryController extends Controller
             $tridharmaSources[$category] ?? $tridharmaMeta
         );
 
+        $lulusanAvailable = (bool) ($lulusanMeta['available'] ?? false);
+        $pending = [
+            'akademik:/api/tracer-study',
+            'akademik:/api/prestasi',
+            'tridharma:pendanaan kegiatan belum tersedia',
+        ];
+        if (! $lulusanAvailable) {
+            array_unshift($pending, 'akademik:/api/lulusan');
+        }
+        $pending = array_merge($pending, $tridharmaMeta['pending'] ?? []);
+
         return $this->successResponse([
             'project' => [
                 'id' => $project->id,
@@ -62,9 +78,11 @@ class DataSummaryController extends Controller
                 'status' => $sourceStatus('akademik:/api/mahasiswa', $mahasiswa['_meta']),
             ],
             'lulusan' => [
-                'total' => null,
-                'waktu_tunggu_bulan' => null,
-                'kesesuaian_bidang' => null,
+                'total' => $lulusan['total'] ?? null,
+                'waktu_tunggu_bulan' => $lulusan['waktu_tunggu_bulan'] ?? null,
+                'kesesuaian_bidang' => $lulusan['kesesuaian_bidang'] ?? null,
+                'bekerja' => $lulusan['bekerja'] ?? null,
+                'tepat_waktu' => $lulusan['tepat_waktu'] ?? null,
             ],
             'prestasi' => [
                 'total' => null,
@@ -78,10 +96,10 @@ class DataSummaryController extends Controller
             'tridharma' => $tridharma,
             'sumber_data' => [
                 'mahasiswa' => $sourceStatus('akademik:/api/mahasiswa', $mahasiswa['_meta']),
-                'lulusan' => $sourceStatus('akademik:/api/lulusan dan /api/tracer-study', [
-                    'available' => false,
-                    'is_simulation' => false,
-                ]),
+                'lulusan' => $sourceStatus(
+                    (string) ($lulusanMeta['source'] ?? 'akademik:/api/lulusan/ringkasan'),
+                    $lulusanMeta
+                ),
                 'dosen' => $sourceStatus('tridharma:/api/dosen', $dosen['_meta'] ?? []),
                 'penelitian' => $tridharmaStatus('penelitian'),
                 'pengabdian' => $tridharmaStatus('pkm'),
@@ -96,12 +114,7 @@ class DataSummaryController extends Controller
             ],
             'meta' => [
                 'is_simulation' => (bool) data_get($tridharma, '_meta.is_simulation', false),
-                'pending' => array_values(array_unique(array_merge([
-                    'akademik:/api/lulusan',
-                    'akademik:/api/tracer-study',
-                    'akademik:/api/prestasi',
-                    'tridharma:pendanaan kegiatan belum tersedia',
-                ], $tridharmaMeta['pending'] ?? []))),
+                'pending' => array_values(array_unique($pending)),
             ],
         ], 'Ringkasan data akreditasi berhasil diambil');
     }

@@ -230,7 +230,11 @@ Route::prefix('v1')->middleware('jwt.auth')->group(function () {
         ->middleware('role:administrator,kaprodi');
 
     Route::middleware('role:administrator,kaprodi')->group(function () {
-        Route::apiResource('narasi-templates', TemplateNarasiController::class);
+        // Kontrak baru: template narasi-level indikator, tanpa memilih template manual.
+        Route::get('narasi-templates/resolve', [TemplateNarasiIndikatorController::class, 'resolve']);
+        Route::apiResource('narasi-templates', TemplateNarasiIndikatorController::class);
+        // DEPRECATED (D4): template lama per subkriteria masih dipertahankan.
+        Route::apiResource('narasi-templates-subkriteria', TemplateNarasiController::class);
         Route::apiResource('narasi-indikator-templates', TemplateNarasiIndikatorController::class);
 
         Route::post('projects/{id}/auto-evidence/attach', [DashboardProgressController::class, 'attachAutoEvidence']);

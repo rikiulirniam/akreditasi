@@ -61,7 +61,7 @@ Middleware memeriksa role. Untuk penyimpanan narasi oleh Dosen, backend juga mem
 GET /api/v1/projects/{projectId}/data-summary
 ```
 
-Menggabungkan identitas project, program studi, jumlah mahasiswa, profil DTPS, ringkasan Tridharma, serta metadata data yang masih menunggu integrasi.
+Menggabungkan identitas project, program studi, jumlah mahasiswa, ringkasan lulusan dari `GET /api/lulusan/ringkasan`, profil DTPS, ringkasan Tridharma, serta metadata data yang masih menunggu integrasi.
 
 ### Respons sukses
 
@@ -84,6 +84,13 @@ Menggabungkan identitas project, program studi, jumlah mahasiswa, profil DTPS, r
     "mahasiswa": {
       "total_aktif": 345,
       "source": "akademik:/api/mahasiswa"
+    },
+    "lulusan": {
+      "total": 412,
+      "waktu_tunggu_bulan": 2.5,
+      "kesesuaian_bidang": "82%",
+      "bekerja": 78,
+      "tepat_waktu": 91
     },
     "dosen": {
       "total_dosen": 23,
@@ -144,7 +151,9 @@ Menggabungkan identitas project, program studi, jumlah mahasiswa, profil DTPS, r
       "is_simulation": true,
       "pending": [
         "akademik:/api/tracer-study",
-        "tridharma:pendanaan kegiatan"
+        "akademik:/api/prestasi",
+        "tridharma:pendanaan kegiatan belum tersedia",
+        "api:pendanaan kegiatan"
       ]
     }
   },
@@ -159,8 +168,9 @@ Angka di atas hanya contoh struktur. Nilai dapat berbeda menurut respons API ata
 - `tridharma._meta.source` membedakan `api` dan `fallback`; fallback memiliki `available: false` dan `is_simulation: true`.
 - `meta.is_simulation` dihitung dari metadata Tridharma. **Ini bukan flag global** untuk seluruh bagian respons.
 - Jumlah mahasiswa dapat memakai fallback `345`; respons mahasiswa saat ini hanya memberikan `total_aktif` dan `source`, tanpa flag live/simulasi.
+- `lulusan` diambil dari `akademik:/api/lulusan/ringkasan` dengan filter `id_prodi` dan `tahun`; nilainya `null` bila endpoint gagal/kosong (tanpa fallback/simulasi) dan sumbernya tercantum di `sumber_data.lulusan`.
 - Profil dosen dapat memakai data terkurasi; objek `dosen` saat ini tidak menyertakan metadata sumber.
-- `meta.pending` saat ini berisi daftar integrasi yang belum tersedia dan bukan hasil health-check real-time.
+- `meta.pending` saat ini berisi daftar integrasi yang belum tersedia dan bukan hasil health-check real-time; `akademik:/api/lulusan` hanya muncul bila ringkasan lulusan gagal diambil.
 - Jangan menampilkan badge “API live” untuk mahasiswa atau dosen hanya karena `meta.is_simulation` bernilai `false`. Tampilkan provenance per bagian hanya jika backend menyediakan metadata yang cukup.
 - `prodi` dapat `null` jika data tidak ditemukan dari API maupun fallback yang cocok dengan `id_prodi`.
 
@@ -471,7 +481,7 @@ Gunakan pola yang sama untuk request lainnya, dengan `Content-Type: application/
 
 ## 10. Batasan integrasi backend saat ini
 
-- Endpoint tracer study/lulusan belum terintegrasi; nilai tracer pada agregasi narasi saat ini masih berupa nilai sementara.
+- Ringkasan lulusan sudah terintegrasi dari `GET /api/lulusan/ringkasan`; endpoint tracer study, prestasi, dan pendanaan kegiatan masih belum tersedia.
 - Data mahasiswa dapat memakai fallback `345`, sementara response belum memiliki flag sumber khusus.
 - Data dosen dapat memakai data terkurasi, tetapi response profil belum menyertakan metadata live/fallback.
 - Metadata `meta.pending` bersifat daftar integrasi yang belum tersedia, bukan status koneksi real-time.

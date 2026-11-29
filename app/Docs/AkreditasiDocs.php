@@ -279,6 +279,13 @@ class AkreditasiDocs
                                     new OA\Property(property: 'total_aktif', type: 'integer', example: 345),
                                     new OA\Property(property: 'source', type: 'string', example: 'akademik:/api/mahasiswa'),
                                 ]),
+                                new OA\Property(property: 'lulusan', type: 'object', description: 'Ringkasan lulusan dari GET /api/lulusan/ringkasan; null bila belum tersedia', properties: [
+                                    new OA\Property(property: 'total', type: 'integer', nullable: true, example: 412),
+                                    new OA\Property(property: 'waktu_tunggu_bulan', type: 'number', nullable: true, example: 2.5),
+                                    new OA\Property(property: 'kesesuaian_bidang', nullable: true, example: '82%'),
+                                    new OA\Property(property: 'bekerja', nullable: true, example: 78),
+                                    new OA\Property(property: 'tepat_waktu', nullable: true, example: 91),
+                                ]),
                                 new OA\Property(property: 'dosen', type: 'object', description: 'Profil DTPS dari API Dosen'),
                                 new OA\Property(property: 'tridharma', type: 'object', description: 'Ringkasan penelitian, PkM, publikasi, HKI, dan kerja sama'),
                                 new OA\Property(property: 'meta', type: 'object', properties: [
@@ -296,11 +303,51 @@ class AkreditasiDocs
         ]
     )]
     #[OA\Get(
-        path: '/narasi-templates',
-        summary: 'Mendapatkan daftar template narasi',
+        path: '/narasi-templates/resolve',
+        summary: 'Mendapatkan template narasi untuk satu indikator',
+        description: 'Frontend memakai endpoint ini setelah memilih butir; tidak perlu dropdown template manual. Bila template belum ada, response tetap 200 dengan template=null dan fallback=true.',
         tags: ['Akreditasi - Project'],
         security: [['BearerAuth' => []]],
         parameters: [
+            new OA\Parameter(name: 'id_indikator', in: 'query', required: true, schema: new OA\Schema(type: 'integer')),
+            new OA\Parameter(name: 'id_project', in: 'query', required: false, schema: new OA\Schema(type: 'integer'), description: 'Memastikan indikator berada pada instrumen project'),
+        ],
+        responses: [
+            new OA\Response(
+                response: 200,
+                description: 'Template indikator berhasil diresolusi',
+                content: new OA\JsonContent(
+                    properties: [
+                        new OA\Property(property: 'success', type: 'boolean', example: true),
+                        new OA\Property(property: 'data', type: 'object', properties: [
+                            new OA\Property(property: 'id_project', type: 'integer', nullable: true),
+                            new OA\Property(property: 'id_indikator', type: 'integer'),
+                            new OA\Property(property: 'kode_butir', type: 'string'),
+                            new OA\Property(property: 'kategori_data', type: 'string'),
+                            new OA\Property(property: 'template', type: 'object', nullable: true),
+                            new OA\Property(property: 'fallback', type: 'boolean', example: false),
+                            new OA\Property(property: 'alasan_fallback', type: 'string', nullable: true),
+                            new OA\Property(property: 'status_kalimat', type: 'string', example: 'tersedia'),
+                        ]),
+                        new OA\Property(property: 'errors', type: 'null', example: null),
+                    ]
+                )
+            ),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 404, description: 'Indikator/project tidak ditemukan'),
+            new OA\Response(response: 422, description: 'Validasi gagal'),
+        ]
+    )]
+    #[OA\Get(
+        path: '/narasi-templates',
+        summary: 'Mendapatkan daftar template narasi level indikator',
+        description: 'Gunakan id_indikator atau id_project agar frontend tidak perlu memilih template manual. Endpoint lama per subkriteria tersedia di /narasi-templates-subkriteria.',
+        tags: ['Akreditasi - Project'],
+        security: [['BearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'id_indikator', in: 'query', required: false, schema: new OA\Schema(type: 'integer'), description: 'Filter satu indikator/butir'),
+            new OA\Parameter(name: 'id_project', in: 'query', required: false, schema: new OA\Schema(type: 'integer'), description: 'Filter indikator pada instrumen project'),
+            new OA\Parameter(name: 'kode_butir', in: 'query', required: false, schema: new OA\Schema(type: 'string'), description: 'Filter kode butir'),
             new OA\Parameter(name: 'kategori_data', in: 'query', required: false, schema: new OA\Schema(type: 'string'), description: 'Filter kategori sumber data'),
             new OA\Parameter(name: 'is_active', in: 'query', required: false, schema: new OA\Schema(type: 'boolean'), description: 'Filter status aktif'),
         ],
@@ -315,15 +362,19 @@ class AkreditasiDocs
                         new OA\Property(property: 'data', type: 'array', items: new OA\Items(
                             properties: [
                                 new OA\Property(property: 'id', type: 'integer', example: 1),
-                                new OA\Property(property: 'id_subkriteria', type: 'integer', nullable: true, example: 12),
-                                new OA\Property(property: 'kategori_data', type: 'string', example: 'dosen'),
+                                new OA\Property(property: 'id_indikator', type: 'integer', example: 12),
+                                new OA\Property(property: 'kategori_data', type: 'string', example: 'dosen', nullable: true),
                                 new OA\Property(property: 'nama_template', type: 'string', example: 'Template data dosen'),
-                                new OA\Property(property: 'template_tersedia', type: 'string'),
+                                new OA\Property(property: 'template_tersedia', type: 'string', nullable: true),
                                 new OA\Property(property: 'template_tidak_tersedia', type: 'string', nullable: true),
+                                new OA\Property(property: 'template_kalimat_otomatis', type: 'string', nullable: true),
                                 new OA\Property(property: 'sumber_data', type: 'array', items: new OA\Items(type: 'string')),
                                 new OA\Property(property: 'field_mapping', type: 'array', items: new OA\Items(type: 'string')),
+                                new OA\Property(property: 'aspek_mapping', type: 'array', items: new OA\Items(type: 'object')),
+                                new OA\Property(property: 'endpoint', type: 'array', items: new OA\Items(type: 'string')),
                                 new OA\Property(property: 'prioritas', type: 'integer', example: 1),
                                 new OA\Property(property: 'is_active', type: 'boolean', example: true),
+                                new OA\Property(property: 'indikator', type: 'object', nullable: true),
                             ]
                         )),
                         new OA\Property(property: 'errors', type: 'null', example: null),
@@ -341,10 +392,10 @@ class AkreditasiDocs
         requestBody: new OA\RequestBody(
             required: true,
             content: new OA\JsonContent(
-                required: ['kategori_data', 'nama_template', 'template_tersedia'],
+                required: ['id_indikator', 'nama_template'],
                 properties: [
-                    new OA\Property(property: 'id_subkriteria', type: 'integer', nullable: true, example: 12),
-                    new OA\Property(property: 'kategori_data', type: 'string', maxLength: 80, example: 'dosen'),
+                    new OA\Property(property: 'id_indikator', type: 'integer', example: 12),
+                    new OA\Property(property: 'kategori_data', type: 'string', maxLength: 100, example: 'dosen', nullable: true),
                     new OA\Property(property: 'nama_template', type: 'string', maxLength: 255, example: 'Template data dosen'),
                     new OA\Property(property: 'template_tersedia', type: 'string', maxLength: 20000, example: 'Terdapat {jumlah_dosen_homebase} dosen pada program studi.'),
                     new OA\Property(property: 'template_tidak_tersedia', type: 'string', nullable: true, maxLength: 20000),
@@ -386,10 +437,10 @@ class AkreditasiDocs
         requestBody: new OA\RequestBody(
             required: true,
             content: new OA\JsonContent(
-                required: ['kategori_data', 'nama_template', 'template_tersedia'],
+                required: ['id_indikator', 'nama_template'],
                 properties: [
-                    new OA\Property(property: 'id_subkriteria', type: 'integer', nullable: true, example: 12),
-                    new OA\Property(property: 'kategori_data', type: 'string', maxLength: 80, example: 'dosen'),
+                    new OA\Property(property: 'id_indikator', type: 'integer', example: 12),
+                    new OA\Property(property: 'kategori_data', type: 'string', maxLength: 100, example: 'dosen', nullable: true),
                     new OA\Property(property: 'nama_template', type: 'string', maxLength: 255, example: 'Template data dosen'),
                     new OA\Property(property: 'template_tersedia', type: 'string', maxLength: 20000),
                     new OA\Property(property: 'template_tidak_tersedia', type: 'string', nullable: true, maxLength: 20000),

@@ -184,6 +184,117 @@ class ProdiApiService
     }
 
     /**
+     * Mengambil ringkasan lulusan dari API Akademik.
+     *
+     * Endpoint resmi: GET /api/lulusan/ringkasan?id_prodi={id}&tahun={tahun}.
+     * Tidak memakai angka fallback: bila endpoint gagal, seluruh nilai null dan
+     * metadata menandai sumber sebagai belum tersedia agar tetap masuk pending.
+     *
+     * @return array{total: int|null, waktu_tunggu_bulan: float|null, kesesuaian_bidang: mixed, bekerja: mixed, tepat_waktu: mixed, _meta: array<string, mixed>}
+     */
+    public function getLulusanRingkasan(int $idProdi, ?int $tahun = null, ?string $token = null): array
+    {
+        $authToken = $token ?? $this->token;
+        $cacheKey = 'external_akademik_lulusan_ringkasan_'.md5(implode('|', [
+            (string) $authToken,
+            (string) $idProdi,
+            (string) $tahun,
+        ]));
+
+        return Cache::remember($cacheKey, now()->addMinutes(10), function () use ($idProdi, $tahun, $authToken): array {
+            $meta = [
+                'source' => 'akademik:/api/lulusan/ringkasan',
+                'available' => false,
+                'is_simulation' => false,
+            ];
+            $empty = [
+                'total' => null,
+                'waktu_tunggu_bulan' => null,
+                'kesesuaian_bidang' => null,
+                'bekerja' => null,
+                'tepat_waktu' => null,
+                '_meta' => $meta,
+            ];
+
+            try {
+                $query = array_filter([
+                    'id_prodi' => $idProdi,
+                    'tahun' => $tahun,
+                ], static fn (mixed $value): bool => $value !== null);
+
+                $response = Http::timeout(6)
+                    ->acceptJson()
+                    ->when($authToken, fn ($http) => $http->withToken($authToken))
+                    ->get("{$this->baseUrl}/lulusan/ringkasan", $query);
+
+                if (! $response->successful()) {
+                    return $empty;
+                }
+
+                $payload = $response->json('data') ?? $response->json();
+                if (! is_array($payload)) {
+                    return $empty;
+                }
+                foreach (['data', 'ringkasan'] as $wrapper) {
+                    if (isset($payload[$wrapper]) && is_array($payload[$wrapper])) {
+                        $payload = $payload[$wrapper];
+                    }
+                }
+
+                $total = $this->firstScalar($payload, [
+                    'total_lulusan', 'total', 'jumlah_lulusan', 'total_alumni', 'jumlah_alumni',
+                ]);
+                $waiting = $this->firstScalar($payload, [
+                    'rata_rata_masa_tunggu_bulan', 'rata_rata_masa_tunggu', 'masa_tunggu_rata_rata_bulan',
+                    'rata_rata_waktu_tunggu_bulan', 'waktu_tunggu_bulan', 'masa_tunggu_bulan',
+                ]);
+                $result = [
+                    'total' => is_numeric($total) ? (int) $total : null,
+                    'waktu_tunggu_bulan' => is_numeric($waiting) ? (float) $waiting : null,
+                    'kesesuaian_bidang' => $this->firstScalar($payload, [
+                        'persentase_sesuai_bidang', 'persentase_kesesuaian_bidang', 'kesesuaian_bidang',
+                    ]),
+                    'bekerja' => $this->firstScalar($payload, [
+                        'persentase_bekerja', 'persentase_lulusan_bekerja', 'lulusan_bekerja',
+                    ]),
+                    'tepat_waktu' => $this->firstScalar($payload, [
+                        'persentase_lulus_tepat_waktu', 'persentase_tepat_waktu', 'lulus_tepat_waktu',
+                    ]),
+                ];
+
+                $available = collect($result)->contains(static fn (mixed $value): bool => $value !== null);
+                if (! $available) {
+                    return $empty;
+                }
+
+                return array_merge($result, [
+                    '_meta' => array_merge($meta, ['available' => true]),
+                ]);
+            } catch (Exception) {
+                return $empty;
+            }
+        });
+    }
+
+    /**
+     * Mengambil nilai pertama yang tersedia dari beberapa alias field API.
+     *
+     * @param  array<string, mixed>  $payload
+     * @param  array<int, string>  $keys
+     */
+    protected function firstScalar(array $payload, array $keys): mixed
+    {
+        foreach ($keys as $key) {
+            $value = $payload[$key] ?? null;
+            if (is_scalar($value) && (is_string($value) ? trim($value) !== '' : true)) {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Mengambil ringkasan mata kuliah untuk evaluasi Suplemen Infokom (Inti, Domain TRK, Matematika, Capstone).
      *
      * @return array{total_mk: int, mk_inti_komputasi: int, mk_domain_trk: int, mk_matematika: int, mk_capstone: int}

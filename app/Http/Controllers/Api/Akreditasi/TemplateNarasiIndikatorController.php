@@ -3,30 +3,102 @@
 namespace App\Http\Controllers\Api\Akreditasi;
 
 use App\Http\Controllers\Controller;
+use App\Models\Indikator;
+use App\Models\Instrumen;
+use App\Models\ProjectAkreditasi;
 use App\Models\TemplateNarasiIndikator;
+use App\Services\Narration\NarrationIndikatorService;
 use App\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * CRUD template narasi pada level indikator (master data Sarjana 2.1).
+ * CRUD dan resolver template narasi pada level indikator/butir.
  */
 class TemplateNarasiIndikatorController extends Controller
 {
     use ApiResponseTrait;
 
+    private const FALLBACK_MESSAGE = 'Template narasi untuk indikator ini belum tersedia. Narasi PIC dapat diisi manual.';
+
+    public function __construct(
+        protected NarrationIndikatorService $narrationService,
+    ) {}
+
+    /**
+     * Daftar template per indikator. Frontend cukup mengirim id_indikator atau id_project.
+     */
     public function index(Request $request): JsonResponse
     {
-        $templates = TemplateNarasiIndikator::query()
+        $query = TemplateNarasiIndikator::query()
             ->with('indikator:id,kode_indikator,kode_butir,deskripsi_indikator,bobot')
             ->when($request->filled('id_indikator'), fn ($query) => $query->where('id_indikator', (int) $request->input('id_indikator')))
             ->when($request->filled('kategori_data'), fn ($query) => $query->where('kategori_data', $request->string('kategori_data')->toString()))
             ->when($request->has('is_active'), fn ($query) => $query->where('is_active', $request->boolean('is_active')))
+            ->when($request->filled('kode_butir'), fn ($query) => $query->whereHas(
+                'indikator',
+                fn ($query) => $query->where('kode_butir', $request->string('kode_butir')->toString()),
+            ));
+
+        if ($request->filled('id_project')) {
+            $project = ProjectAkreditasi::find((int) $request->input('id_project'));
+            if ($project === null) {
+                return $this->errorResponse('Project akreditasi tidak ditemukan', null, 404);
+            }
+
+            $instrument = $this->instrumentFor($project);
+            if ($instrument === null) {
+                return $this->successResponse([], 'Daftar template narasi per indikator berhasil diambil');
+            }
+
+            $query->whereHas('indikator.subkriteria.kriteria', fn ($query) => $query->where('id_instrumen', $instrument->id));
+        }
+
+        $templates = $query
             ->orderBy('id_indikator')
             ->orderBy('prioritas')
-            ->get();
+            ->get()
+            ->map(fn (TemplateNarasiIndikator $template): array => $this->formatTemplate($template));
 
-        return $this->successResponse($templates, 'Daftar template narasi indikator berhasil diambil');
+        return $this->successResponse($templates, 'Daftar template narasi per indikator berhasil diambil');
+    }
+
+    /**
+     * Resolve satu template untuk satu indikator tanpa perlu memilih template manual.
+     */
+    public function resolve(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'id_indikator' => ['required', 'integer', 'exists:indikator,id'],
+            'id_project' => ['sometimes', 'nullable', 'integer', 'exists:project_akreditasi,id'],
+        ]);
+
+        $indikator = Indikator::query()->with('subkriteria.kriteria')->findOrFail((int) $validated['id_indikator']);
+        $project = isset($validated['id_project'])
+            ? ProjectAkreditasi::find((int) $validated['id_project'])
+            : null;
+
+        if ($project !== null && ! $this->projectContainsIndicator($project, $indikator->id)) {
+            return $this->errorResponse('Indikator tidak ditemukan pada project ini', null, 404);
+        }
+
+        $kategoriData = $this->narrationService->kategoriDataFor(
+            $indikator,
+            strtolower((string) ($indikator->kategori_automasi ?? '')),
+        );
+        $template = TemplateNarasiIndikator::resolveFor($indikator, $kategoriData);
+
+        return $this->successResponse([
+            'id_project' => $project?->id,
+            'id_indikator' => $indikator->id,
+            'kode_butir' => (string) ($indikator->kode_butir ?? $indikator->kode_indikator ?? ''),
+            'nama_indikator' => (string) ($indikator->deskripsi_indikator ?? ''),
+            'kategori_data' => $kategoriData,
+            'template' => $template === null ? null : $this->formatTemplate($template),
+            'fallback' => $template === null,
+            'alasan_fallback' => $template === null ? self::FALLBACK_MESSAGE : null,
+            'status_kalimat' => $template === null ? 'tidak_tersedia' : 'tersedia',
+        ], 'Template narasi indikator berhasil diresolusi');
     }
 
     public function show(int $id): JsonResponse
@@ -36,7 +108,7 @@ class TemplateNarasiIndikatorController extends Controller
             return $this->errorResponse('Template narasi indikator tidak ditemukan', null, 404);
         }
 
-        return $this->successResponse($template, 'Detail template narasi indikator berhasil diambil');
+        return $this->successResponse($this->formatTemplate($template), 'Detail template narasi indikator berhasil diambil');
     }
 
     public function store(Request $request): JsonResponse
@@ -44,7 +116,7 @@ class TemplateNarasiIndikatorController extends Controller
         $validated = $this->validatePayload($request);
         $template = TemplateNarasiIndikator::create($validated);
 
-        return $this->successResponse($template, 'Template narasi indikator berhasil dibuat', 201);
+        return $this->successResponse($this->formatTemplate($template->load('indikator')), 'Template narasi indikator berhasil dibuat', 201);
     }
 
     public function update(Request $request, int $id): JsonResponse
@@ -56,7 +128,7 @@ class TemplateNarasiIndikatorController extends Controller
 
         $template->update($this->validatePayload($request, true));
 
-        return $this->successResponse($template->fresh(), 'Template narasi indikator berhasil diperbarui');
+        return $this->successResponse($this->formatTemplate($template->fresh()->load('indikator')), 'Template narasi indikator berhasil diperbarui');
     }
 
     public function destroy(int $id): JsonResponse
@@ -68,6 +140,59 @@ class TemplateNarasiIndikatorController extends Controller
         $template->delete();
 
         return $this->successResponse(null, 'Template narasi indikator berhasil dihapus');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formatTemplate(TemplateNarasiIndikator $template): array
+    {
+        $indikator = $template->relationLoaded('indikator') ? $template->indikator : null;
+
+        return [
+            'id' => $template->id,
+            'id_indikator' => $template->id_indikator,
+            'kategori_data' => $template->kategori_data,
+            'nama_template' => $template->nama_template,
+            'template_tersedia' => $template->template_tersedia,
+            'template_tidak_tersedia' => $template->template_tidak_tersedia,
+            'template_kalimat_otomatis' => $template->template_kalimat_otomatis,
+            'field_mapping' => $template->field_mapping ?? [],
+            'aspek_mapping' => $template->aspek_mapping ?? [],
+            'sumber_data' => $template->sumber_data ?? [],
+            'endpoint' => $template->endpoint ?? [],
+            'prioritas' => $template->prioritas,
+            'is_active' => $template->is_active,
+            'indikator' => $indikator === null ? null : [
+                'id' => $indikator->id,
+                'kode_indikator' => $indikator->kode_indikator,
+                'kode_butir' => $indikator->kode_butir,
+                'deskripsi_indikator' => $indikator->deskripsi_indikator,
+                'bobot' => $indikator->bobot,
+            ],
+        ];
+    }
+
+    private function instrumentFor(ProjectAkreditasi $project): ?Instrumen
+    {
+        return Instrumen::query()
+            ->where('id_versi_instrumen', $project->id_versi_instrumen)
+            ->where('id_jenjang', $project->id_jenjang)
+            ->where('id_jenis_instrumen', $project->id_jenis_instrumen)
+            ->first();
+    }
+
+    private function projectContainsIndicator(ProjectAkreditasi $project, int $indicatorId): bool
+    {
+        $instrument = $this->instrumentFor($project);
+        if ($instrument === null) {
+            return false;
+        }
+
+        return Indikator::query()
+            ->whereKey($indicatorId)
+            ->whereHas('subkriteria.kriteria', fn ($query) => $query->where('id_instrumen', $instrument->id))
+            ->exists();
     }
 
     /**

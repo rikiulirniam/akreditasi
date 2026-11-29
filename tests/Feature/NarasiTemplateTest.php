@@ -126,6 +126,18 @@ class NarasiTemplateTest extends TestCase
             'total_aktif' => 345,
             '_meta' => ['source' => 'fallback', 'available' => false, 'is_simulation' => true],
         ]);
+        $prodiMock->shouldReceive('getLulusanRingkasan')->andReturn([
+            'total' => null,
+            'waktu_tunggu_bulan' => null,
+            'kesesuaian_bidang' => null,
+            'bekerja' => null,
+            'tepat_waktu' => null,
+            '_meta' => [
+                'source' => 'akademik:/api/lulusan/ringkasan',
+                'available' => false,
+                'is_simulation' => false,
+            ],
+        ]);
         $this->app->instance(ProdiApiService::class, $prodiMock);
 
         $tridharmaMock = Mockery::mock(TridharmaApiService::class);

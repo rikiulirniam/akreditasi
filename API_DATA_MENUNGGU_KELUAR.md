@@ -6,7 +6,7 @@ Data boleh menggunakan simulasi untuk demo, tetapi response wajib memiliki penan
 ## API Akademik
 
 - Endpoint tracer study belum tersedia.
-- Ringkasan lulusan belum tersedia sebagai endpoint khusus.
+- Ringkasan lulusan tersedia melalui `GET /api/lulusan/ringkasan`; API Akreditasi memakai endpoint ini dan hanya menandai pending bila respons gagal atau kosong.
 - Ringkasan prestasi mahasiswa belum tersedia.
 - Filter program studi dan tahun perlu dipastikan konsisten.
 - Pagination perlu dipastikan dapat diambil sampai halaman terakhir.
