@@ -161,18 +161,8 @@ class ProjectAkreditasiController extends Controller
             return $this->errorResponse('Project akreditasi tidak ditemukan', null, 404);
         }
 
-        $tanggalVerifikasi = array_key_exists('tanggal_verifikasi_akreditasi', $validated)
-            ? $validated['tanggal_verifikasi_akreditasi']
-            : $project->tanggal_verifikasi_akreditasi;
-
-        $nomorSk = array_key_exists('nomor_sk_akreditasi', $validated)
-            ? $validated['nomor_sk_akreditasi']
-            : $project->nomor_sk_akreditasi;
-
         $project->update([
             'status_project' => $validated['status_project'],
-            'tanggal_verifikasi_akreditasi' => $tanggalVerifikasi,
-            'nomor_sk_akreditasi' => $nomorSk,
         ]);
 
         return $this->successResponse($project->fresh(), 'Status project akreditasi berhasil diperbarui');

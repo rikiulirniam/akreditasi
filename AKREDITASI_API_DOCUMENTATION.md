@@ -13,8 +13,8 @@ Harap perhatikan perubahan bisnis dan arsitektur penting berikut sebelum menghub
    * Kaprodi dapat menugaskan dirinya sendiri sebagai PIC butir di plotting tim (`POST /projects/{id}/mapping-tim`) sekaligus menilai butir PIC lain (`POST /self-assessment`).
    * Klarifikasi/tanggapan atas catatan reviewer diisi lewat endpoint `PUT /self-assessment/{id}/penjelasan-prodi`.
    * Rekapitulasi nilai dan status penilaian dapat dipanggil melalui `GET /projects/{id}/review-summary`.
-2. **Status "Selesai" Tanpa Syarat Nomor SK (Modul Sean Selesai):**
-   * Endpoint `PATCH /projects/{id}/status` dapat mengubah status menjadi `Selesai` **tanpa** mewajibkan `nomor_sk_akreditasi` dan `tanggal_verifikasi_akreditasi` (kedua field bersifat opsional karena fokus pengumpulan data internal).
+2. **Status "Selesai" Tanpa Data SK (Modul Sean Selesai):**
+   * Endpoint `PATCH /projects/{id}/status` dapat mengubah status menjadi `Selesai` hanya dengan `status_project`. Field `nomor_sk_akreditasi` dan `tanggal_verifikasi_akreditasi` tidak dipakai lagi dalam alur status.
 3. **Optimasi Frontend: Composite Overview Endpoint (Modul Kavindra Selesai):**
    * **Gunakan `GET /projects/{id}/composite-overview`** pada halaman utama / overview project. Endpoint ini menggabungkan profil project, progress keterisian 9 kriteria, ringkasan evidence, dan skor dalam **1 request** (tidak perlu lagi memanggil 4 endpoint terpisah).
 4. **Template Narasi Dosen / Subkriteria dengan Angka Pakem (Modul Kavindra Selesai):**

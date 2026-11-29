@@ -194,24 +194,20 @@ class ProjectLifecycleTest extends TestCase
             ->assertStatus(403);
     }
 
-    public function test_allows_selesai_status_when_sk_and_verification_date_are_provided(): void
+    public function test_allows_selesai_status_without_sk_or_verification_date(): void
     {
         $response = $this->withHeader('Authorization', 'Bearer '.$this->kaprodiToken)
             ->patchJson("/api/v1/projects/{$this->project->id}/status", [
                 'status_project' => 'Selesai',
-                'tanggal_verifikasi_akreditasi' => '2026-11-13',
-                'nomor_sk_akreditasi' => 'SK/LAM-INFOKOM/2026/099',
             ]);
 
         $response->assertStatus(200)
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.status_project', 'Selesai')
-            ->assertJsonPath('data.nomor_sk_akreditasi', 'SK/LAM-INFOKOM/2026/099');
+            ->assertJsonPath('data.status_project', 'Selesai');
 
         $this->assertDatabaseHas('project_akreditasi', [
             'id' => $this->project->id,
             'status_project' => 'Selesai',
-            'nomor_sk_akreditasi' => 'SK/LAM-INFOKOM/2026/099',
         ]);
     }
 

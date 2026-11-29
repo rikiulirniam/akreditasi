@@ -121,7 +121,7 @@ class AkreditasiDocs
     #[OA\Put(
         path: '/projects/{id}/status',
         summary: 'Memperbarui status lifecycle project akreditasi (Kaprodi & Administrator)',
-        description: 'Memperbarui status project menjadi Draft, Pengisian, Review, On Progress, Pending, Cancel, atau Selesai oleh role KAPRODI atau ADMINISTRATOR. Nomor SK dan tanggal verifikasi/kedaluwarsa bersifat opsional (nullable) termasuk saat status diubah menjadi Selesai.',
+        description: 'Memperbarui status project menjadi Draft, Pengisian, Review, On Progress, Pending, Cancel, atau Selesai oleh role KAPRODI atau ADMINISTRATOR. Status Selesai tidak memakai data SK atau tanggal verifikasi akreditasi.',
         tags: ['Akreditasi - Project'],
         security: [['BearerAuth' => []]],
         parameters: [
@@ -133,10 +133,6 @@ class AkreditasiDocs
                 required: ['status_project'],
                 properties: [
                     new OA\Property(property: 'status_project', type: 'string', enum: ['Draft', 'Pengisian', 'Review', 'On Progress', 'Pending', 'Cancel', 'Selesai'], example: 'Selesai'),
-                    new OA\Property(property: 'nomor_sk', type: 'string', example: null, nullable: true, description: 'Opsional (tidak wajib meskipun status Selesai)'),
-                    new OA\Property(property: 'tanggal_kedaluwarsa', type: 'string', format: 'date', example: null, nullable: true),
-                    new OA\Property(property: 'nomor_sk_akreditasi', type: 'string', example: null, nullable: true),
-                    new OA\Property(property: 'tanggal_verifikasi_akreditasi', type: 'string', format: 'date', example: null, nullable: true),
                 ]
             )
         ),
@@ -150,7 +146,7 @@ class AkreditasiDocs
     #[OA\Patch(
         path: '/projects/{id}/status',
         summary: 'Memperbarui status lifecycle project akreditasi (Khusus Kaprodi)',
-        description: 'Memperbarui status project menjadi Draft, On Progress, Pending, Cancel, atau Selesai (eksklusif hanya dapat dilakukan oleh role Kaprodi). Nomor SK akreditasi dan tanggal verifikasi bersifat opsional untuk seluruh status termasuk status Selesai.',
+        description: 'Memperbarui status project menjadi Draft, On Progress, Pending, Cancel, atau Selesai (eksklusif hanya dapat dilakukan oleh role Kaprodi). Status Selesai tidak memakai data SK atau tanggal verifikasi akreditasi.',
         tags: ['Akreditasi - Project'],
         security: [['BearerAuth' => []]],
         parameters: [
@@ -162,8 +158,6 @@ class AkreditasiDocs
                 required: ['status_project'],
                 properties: [
                     new OA\Property(property: 'status_project', type: 'string', enum: ['Draft', 'On Progress', 'Pending', 'Cancel', 'Selesai'], example: 'Selesai'),
-                    new OA\Property(property: 'tanggal_verifikasi_akreditasi', type: 'string', format: 'date', example: '2026-12-14', nullable: true),
-                    new OA\Property(property: 'nomor_sk_akreditasi', type: 'string', example: 'SK-BANPT-2026-001', nullable: true),
                 ]
             )
         ),

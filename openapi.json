@@ -383,7 +383,7 @@
                     "Akreditasi - Project"
                 ],
                 "summary": "Memperbarui status lifecycle project akreditasi",
-                "description": "Memperbarui status project menjadi On Progress, Pending, Cancel, atau Selesai. Jika Selesai, tanggal_verifikasi_akreditasi dan nomor_sk_akreditasi wajib diisi.",
+                "description": "Memperbarui status project menjadi Draft, On Progress, Pending, Cancel, atau Selesai. Status Selesai tidak memakai data SK atau tanggal verifikasi akreditasi.",
                 "operationId": "b3312d56386d014aab1c08cf6296cfea",
                 "parameters": [
                     {
@@ -414,17 +414,6 @@
                                             "Cancel",
                                             "Selesai"
                                         ]
-                                    },
-                                    "tanggal_verifikasi_akreditasi": {
-                                        "type": "string",
-                                        "format": "date",
-                                        "example": "2026-12-14",
-                                        "nullable": true
-                                    },
-                                    "nomor_sk_akreditasi": {
-                                        "type": "string",
-                                        "example": "SK-BANPT-2026-001",
-                                        "nullable": true
                                     }
                                 },
                                 "type": "object"
