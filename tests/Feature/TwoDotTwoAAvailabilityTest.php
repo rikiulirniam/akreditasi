@@ -143,6 +143,21 @@ class TwoDotTwoAAvailabilityTest extends TestCase
         $this->assertStringContainsString('40', (string) $templateResponse->json('data.kalimat_otomatis'));
     }
 
+    public function test_satu_deskriptor_kosong_tidak_menghilangkan_deskriptor_yang_tersedia(): void
+    {
+        $this->fakeApisYangRelevan(true);
+        app(AutoEvidenceAttachService::class)->attachForProject($this->project, null, true);
+
+        $narasi = $this->narasi();
+        $kalimat = (string) $narasi->kalimat_otomatis;
+
+        $this->assertSame('otomatis', $narasi->status_kalimat);
+        $this->assertStringContainsString('rasionya 1:40', $kalimat);
+        $this->assertStringNotContainsString('Jumlah Dosen', $kalimat);
+        $this->assertStringNotContainsString('[belum tersedia]', $kalimat);
+        $this->assertStringNotContainsString('{', $kalimat);
+    }
+
     public function test_endpoint_mengirim_teks_status_dan_skor_aspek(): void
     {
         $this->fakeApisYangRelevan();
@@ -176,11 +191,11 @@ class TwoDotTwoAAvailabilityTest extends TestCase
      * Hanya /api/dosen, /v1/dosen/rasio, /api/mahasiswa, dan /api/prodi yang hidup.
      * Endpoint Tridharma lain sengaja gagal untuk mereproduksi kondisi user.
      */
-    private function fakeApisYangRelevan(): void
+    private function fakeApisYangRelevan(bool $dosenKosong = false): void
     {
         Cache::flush();
         Http::preventStrayRequests();
-        Http::fake(function (ClientRequest $request) {
+        Http::fake(function (ClientRequest $request) use ($dosenKosong) {
             $path = (string) parse_url($request->url(), PHP_URL_PATH);
 
             return match (true) {
@@ -195,7 +210,7 @@ class TwoDotTwoAAvailabilityTest extends TestCase
                     ],
                 ]),
                 str_ends_with($path, '/dosen') => Http::response([
-                    'data' => [
+                    'data' => $dosenKosong ? [] : [
                         ['id' => 1, 'id_prodi' => self::ID_PRODI, 'nidn' => '001', 'nama' => 'Dr. Satu', 'pendidikan_terakhir' => 'S3', 'jabatan_fungsional' => 'Lektor', 'status_dosen' => 'DTPS', 'sertifikasi_dosen' => true],
                         ['id' => 2, 'id_prodi' => self::ID_PRODI, 'nidn' => '002', 'nama' => 'Dua', 'pendidikan_terakhir' => 'S2', 'jabatan_fungsional' => 'Lektor', 'status_dosen' => 'DTPS', 'sertifikasi_dosen' => true],
                         ['id' => 3, 'id_prodi' => self::ID_PRODI, 'nidn' => '003', 'nama' => 'Tiga', 'pendidikan_terakhir' => 'S2', 'jabatan_fungsional' => 'Lektor', 'status_dosen' => 'DTPS', 'sertifikasi_dosen' => true],

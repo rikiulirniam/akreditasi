@@ -388,7 +388,7 @@ class AutoEvidenceAttachService
      */
     private function shouldRegenerateKalimat(NarasiIndikator $narasi, array $snapshot): bool
     {
-        if (! (bool) data_get($snapshot, 'available', false) || (bool) data_get($snapshot, 'is_simulation', false)) {
+        if (! $this->narrationService->hasRealApiData($snapshot)) {
             return false;
         }
 

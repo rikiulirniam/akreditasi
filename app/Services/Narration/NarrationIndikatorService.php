@@ -130,6 +130,25 @@ class NarrationIndikatorService
     }
 
     /**
+     * Snapshot dianggap nyata bila ada sumber API aktif yang bukan simulasi.
+     * Snapshot lama tanpa metadata sumber memakai flag available/is_simulation.
+     */
+    public function hasRealApiData(array $snapshot): bool
+    {
+        $sources = (array) data_get($snapshot, 'sources', []);
+        if ($sources !== []) {
+            return collect($sources)->contains(
+                static fn ($source): bool => is_array($source)
+                    && (bool) ($source['available'] ?? false)
+                    && ! (bool) ($source['is_simulation'] ?? false),
+            );
+        }
+
+        return (bool) data_get($snapshot, 'available', false)
+            && ! (bool) data_get($snapshot, 'is_simulation', false);
+    }
+
+    /**
      * Render kalimat otomatis dari template yang sudah diisi snapshot.
      *
      * @param  array<string, mixed>  $snapshot
@@ -167,9 +186,10 @@ class NarrationIndikatorService
             ];
         }
 
-        $available = (bool) data_get($snapshot, 'available', false);
-        $isSimulation = (bool) data_get($snapshot, 'is_simulation', false);
-        if (! $available || $isSimulation) {
+        // Snapshot parsial boleh tetap dirender selama ada sumber API nyata.
+        // Field dari sumber yang gagal/simulasi sengaja dibiarkan null, sehingga
+        // deskriptornya dibuang oleh renderAvailableSentences(), bukan diarang.
+        if (! $this->hasRealApiData($snapshot)) {
             return [
                 'kalimat_otomatis' => $this->fillTemplate($tidakTersediaText, $context),
                 'status_kalimat' => 'tidak_tersedia',
@@ -184,23 +204,16 @@ class NarrationIndikatorService
             ];
         }
 
-        $filled = $this->fillTemplate($text, $context);
-        if (str_contains($filled, '[belum tersedia]')) {
+        $filled = $this->renderAvailableSentences($text, $context);
+        if ($filled === '') {
             return [
                 'kalimat_otomatis' => $this->fillTemplate($tidakTersediaText, $context),
                 'status_kalimat' => 'tidak_tersedia',
             ];
         }
 
-        $prefix = $this->prefixFor($evaluasi);
-        $filled = preg_replace(
-            '/^(Terpenuhi|Sebagian terpenuhi|Belum terpenuhi)\.\s*/u',
-            '',
-            $filled,
-        ) ?? $filled;
-
         return [
-            'kalimat_otomatis' => $prefix.' '.$filled,
+            'kalimat_otomatis' => $this->prefixFor($evaluasi).' '.$filled,
             'status_kalimat' => 'otomatis',
         ];
     }
@@ -543,6 +556,95 @@ class NarrationIndikatorService
 
             return (string) $value;
         }, $template) ?? $template;
+    }
+
+    /**
+     * Render tiap kalimat/deskriptor secara mandiri.
+     *
+     * Template narasi boleh memuat beberapa kalimat untuk beberapa deskriptor.
+     * Bila satu deskriptor belum punya data, kalimat/fragmennya dibuang; bagian
+     * lain yang datanya tersedia tetap ditampilkan. Tidak ada angka yang diarang.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function renderAvailableSentences(string $template, array $data): string
+    {
+        $template = trim($template);
+        if ($template === '') {
+            return '';
+        }
+
+        // Prefix status ditambahkan renderKalimat, bukan bagian dari deskriptor.
+        $template = preg_replace(
+            '/^(Terpenuhi|Sebagian terpenuhi|Belum terpenuhi)\.\s*/u',
+            '',
+            $template,
+        ) ?? $template;
+
+        $sentences = preg_split('/(?<=[.!?])\s+(?=[\p{L}\p{N}])/u', trim($template)) ?: [$template];
+        $merged = [];
+
+        // "1. Sarana ..., 2. DTPR ..." bukan dua kalimat terpisah.
+        foreach ($sentences as $sentence) {
+            $sentence = trim($sentence);
+            if ($merged !== [] && preg_match('/^\d+[\.\)]$/u', (string) end($merged)) === 1) {
+                $key = array_key_last($merged);
+                $merged[$key] .= ' '.$sentence;
+
+                continue;
+            }
+
+            $merged[] = $sentence;
+        }
+
+        $rendered = [];
+        foreach ($merged as $sentence) {
+            if ($sentence === '') {
+                continue;
+            }
+
+            $filled = $this->fillTemplate($sentence, $data);
+            if (! str_contains($filled, '[belum tersedia]')) {
+                $rendered[] = $filled;
+
+                continue;
+            }
+
+            $partial = $this->renderAvailableClauses($filled);
+            if ($partial !== '') {
+                $rendered[] = $partial;
+            }
+        }
+
+        return implode(' ', $rendered);
+    }
+
+    /**
+     * Buang fragmen deskriptor yang belum tersedia, simpan fragmen yang nyata.
+     */
+    private function renderAvailableClauses(string $sentence): string
+    {
+        $parts = preg_split('/\s*[,;]\s*/u', $sentence) ?: [$sentence];
+        $kept = [];
+
+        foreach ($parts as $part) {
+            $part = trim($part, " \t\n\r\0\x0B,;");
+            if ($part === '' || str_contains($part, '[belum tersedia]')) {
+                continue;
+            }
+
+            $kept[] = $part;
+        }
+
+        if ($kept === []) {
+            return '';
+        }
+
+        $result = count($kept) === 1
+            ? (string) $kept[0]
+            : implode(', ', array_slice($kept, 0, -1)).' dan '.(string) end($kept);
+
+        return preg_match('/[.!?]$/u', $result) === 1 ? $result : $result.'.';
     }
 
     /**
