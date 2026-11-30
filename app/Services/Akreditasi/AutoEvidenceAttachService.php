@@ -50,6 +50,14 @@ class AutoEvidenceAttachService
         'Suplemen 5' => 'publikasi_total',
     ];
 
+    /** Pola klasifikasi Suplemen mata kuliah — sama dengan ProdiApiService::classifyMataKuliah(). */
+    private const SUPLEMEN_MK_PATTERN = [
+        'Suplemen 1' => '/algoritma|pemrograman|basis data|sistem operasi|struktur data|arsitektur/i',
+        'Suplemen 2' => '/embedded|iot|jaringan|mikroprosesor|keamanan|sensor|robotik|cloud/i',
+        'Suplemen 3' => '/matematika|kalkulus|aljabar|statistik|probabilitas|diskrit/i',
+        'Suplemen 4' => '/capstone|proyek terapan|tugas akhir|skripsi|proyek akhir/i',
+    ];
+
     private const SOURCE_ALIASES = [
         'dosen' => 'dosen',
         'dtps' => 'dosen',
@@ -392,12 +400,17 @@ class AutoEvidenceAttachService
         $prodi = $prodiApi->getProdiById((int) $project->id_prodi, $token) ?? [];
         $mahasiswa = $prodiApi->getMahasiswaAktifSummary($token);
         $mataKuliah = $prodiApi->getMataKuliahSummary($token);
+        $mataKuliahList = $prodiApi->getMataKuliahList($token);
         $tridharma = $tridharmaApi->getSummary($token);
+        $tridharmaCollections = $tridharmaApi->getCollections($token);
 
         $prodiCode = (string) ($prodi['kode_prodi'] ?? $prodi['kode'] ?? $prodi['singkatan'] ?? '');
         $prodiName = (string) ($prodi['nama_prodi'] ?? $prodi['nama'] ?? '');
         $tahun = (int) ($project->tahun_target_submit ?? now()->year);
         $ratioPayload = $dosenApi->getRasioDosenMahasiswa($tahun, $prodiCode !== '' ? $prodiCode : $prodiName);
+        $ratioAvailable = $ratioPayload !== [];
+        $lulusan = $prodiApi->getLulusanRingkasan((int) $project->id_prodi, $tahun, $token);
+        $lulusanAvailable = (bool) data_get($lulusan, '_meta.available', false);
 
         $profileAvailable = (bool) data_get($dosenProfile, '_meta.available', false);
         $profileSimulation = (bool) data_get($dosenProfile, '_meta.is_simulation', true);
@@ -405,6 +418,8 @@ class AutoEvidenceAttachService
         $mahasiswaAvailable = (bool) data_get($mahasiswa, '_meta.available', false);
         $mahasiswaSimulation = (bool) data_get($mahasiswa, '_meta.is_simulation', true);
         $mkFallback = $this->isMataKuliahFallback($mataKuliah);
+        $mkListAvailable = (bool) data_get($mataKuliahList, '_meta.available', false)
+            && ! (bool) data_get($mataKuliahList, '_meta.is_simulation', true);
         $tridharmaAvailable = (bool) data_get($tridharma, '_meta.available', false);
         $tridharmaSimulation = (bool) data_get($tridharma, '_meta.is_simulation', true);
         $prodiSimulation = (bool) ($prodi['is_simulation'] ?? false) || str_contains((string) ($prodi['source'] ?? ''), 'synthetic');
@@ -438,7 +453,8 @@ class AutoEvidenceAttachService
                 ?? (int) data_get($mahasiswa, 'total_aktif', 0)
             : null;
         $rasio = $this->numeric($ratioPayload, [
-            'rasio_mahasiswa_per_dosen', 'rasio', 'data.rasio_mahasiswa_per_dosen', 'data.rasio',
+            'rasio_mahasiswa_per_dosen', 'rasio_dosen_mahasiswa', 'rasio',
+            'data.rasio_mahasiswa_per_dosen', 'data.rasio_dosen_mahasiswa', 'data.rasio',
         ]);
         if ($rasio === null && $jumlahMahasiswa !== null && $jumlahDosen !== null && $jumlahDosen > 0) {
             $rasio = round($jumlahMahasiswa / $jumlahDosen, 2);
@@ -481,6 +497,21 @@ class AutoEvidenceAttachService
                 : null,
             'publikasi_total' => null,
             'hki_total' => null,
+            'publikasi_internasional' => $tridharmaAvailable && ! $tridharmaSimulation
+                ? data_get($tridharma, 'publikasi.jurnal_internasional_scopus')
+                : null,
+            'publikasi_nasional' => $tridharmaAvailable && ! $tridharmaSimulation
+                ? data_get($tridharma, 'publikasi.jurnal_nasional_sinta')
+                : null,
+            'publikasi_prosiding' => $tridharmaAvailable && ! $tridharmaSimulation
+                ? data_get($tridharma, 'publikasi.prosiding_seminar_ieee')
+                : null,
+            'dosen_tersertifikasi' => $profileAvailable && ! $profileSimulation
+                ? data_get($dosenProfile, 'dosen_tersertifikasi')
+                : null,
+            'lulusan_total' => $lulusanAvailable ? data_get($lulusan, 'total') : null,
+            'lulusan_waktu_tunggu' => $lulusanAvailable ? data_get($lulusan, 'waktu_tunggu_bulan') : null,
+            'lulusan_kesesuaian' => $lulusanAvailable ? data_get($lulusan, 'kesesuaian_bidang') : null,
             'kerjasama_aktif' => $tridharmaAvailable && ! $tridharmaSimulation
                 ? data_get($tridharma, 'kerjasama_dudika_aktif')
                 : null,
@@ -500,6 +531,25 @@ class AutoEvidenceAttachService
         $data['hki_total'] = $tridharmaAvailable && ! $tridharmaSimulation
             ? data_get($tridharma, 'hki.paten_terdaftar', 0) + data_get($tridharma, 'hki.hak_cipta_program_komputer', 0)
             : null;
+
+        $data = $this->applyDetailPlaceholders($data, $indikator, [
+            'dosenList' => $dosenList,
+            'dosenFallback' => $dosenFallback,
+            'homebaseDosen' => $homebaseDosen,
+            'homebaseAvailable' => $homebaseAvailable,
+            'profileAvailable' => $profileAvailable,
+            'profileSimulation' => $profileSimulation,
+            'ratioPayload' => $ratioPayload,
+            'ratioAvailable' => $ratioAvailable,
+            'mahasiswaAvailable' => $mahasiswaAvailable,
+            'mahasiswaSimulation' => $mahasiswaSimulation,
+            'tridharmaCollections' => $tridharmaCollections,
+            'tridharmaAvailable' => $tridharmaAvailable,
+            'tridharmaSimulation' => $tridharmaSimulation,
+            'mkFallback' => $mkFallback,
+            'mkListAvailable' => $mkListAvailable,
+            'mataKuliahItems' => $mataKuliahList['items'] ?? [],
+        ]);
 
         $data = $this->applyTransformasi($data, $indikator);
         $data = $this->applyButirKlasifikasi($data, $indikator);
@@ -706,6 +756,158 @@ class AutoEvidenceAttachService
     }
 
     /**
+     * Isi placeholder detail/perhitungan yang memakai notasi dotted dari field_api.
+     *
+     * Semua nilai hanya diambil dari respons API nyata; bila sumber kosong atau
+     * simulasi, field dibiarkan null agar render memakai [belum tersedia].
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $context
+     * @return array<string, mixed>
+     */
+    private function applyDetailPlaceholders(array $data, Indikator $indikator, array $context): array
+    {
+        $kodeButir = trim((string) ($indikator->kode_butir ?? $indikator->kode_indikator ?? ''));
+
+        $firstDosen = $context['homebaseAvailable'] ? $context['homebaseDosen']->first() : null;
+        if (is_array($firstDosen)) {
+            $data['dosen'] = $firstDosen;
+            $data['dosen.nidn'] = data_get($firstDosen, 'nidn') ?? data_get($firstDosen, 'nip_nidn') ?? null;
+            $data['dosen.nama_dosen'] = data_get($firstDosen, 'nama_lengkap') ?? data_get($firstDosen, 'nama') ?? null;
+            $data['dosen.pendidikan_terakhir'] = data_get($firstDosen, 'pendidikan_terakhir');
+            $data['dosen.jabatan_akademik.nama_jabatan'] = data_get($firstDosen, 'jabatan_akademik.nama_jabatan')
+                ?? data_get($firstDosen, 'jabatan_fungsional');
+            $data['dosen.status_dosen'] = data_get($firstDosen, 'status_dosen');
+            $data['dosen.sertifikasi_dosen'] = data_get($firstDosen, 'sertifikasi_dosen');
+        }
+
+        if ($context['ratioAvailable'] && is_array($context['ratioPayload']) && $context['ratioPayload'] !== []) {
+            $data['rasio'] = $context['ratioPayload'];
+            foreach ([
+                'total_mahasiswa_k1',
+                'total_dtps',
+                'total_dosen_aktif',
+                'rasio_dosen_mahasiswa',
+                'status_rasio',
+                'sebaran_jabatan',
+            ] as $field) {
+                $data['rasio.'.$field] = data_get($context['ratioPayload'], $field);
+            }
+        }
+
+        if ($context['mahasiswaAvailable'] && ! $context['mahasiswaSimulation']) {
+            $totalMahasiswa = data_get($data, 'jumlah_mahasiswa');
+            $data['mahasiswa'] = ['total' => $totalMahasiswa, 'count' => $totalMahasiswa];
+            $data['mahasiswa.total'] = $totalMahasiswa;
+            $data['mahasiswa.count'] = $totalMahasiswa;
+        }
+
+        $canUseTridharma = (bool) $context['tridharmaAvailable'] && ! (bool) $context['tridharmaSimulation'];
+        $collections = $canUseTridharma ? (array) $context['tridharmaCollections'] : [];
+
+        $jenisKegiatan = match ($kodeButir) {
+            '3.2.A', '3.2.B' => self::JENIS_KEGIATAN_PENELITIAN,
+            '4.2.A', '4.2.B' => self::JENIS_KEGIATAN_PKM,
+            default => null,
+        };
+        $kegiatanItems = $jenisKegiatan !== null && is_array($collections['kegiatan'] ?? null)
+            ? array_values(array_filter($collections['kegiatan'], static fn (array $item): bool => (int) data_get($item, 'id_jenis_kegiatan') === $jenisKegiatan))
+            : [];
+        $firstKegiatan = $kegiatanItems[0] ?? null;
+        if (is_array($firstKegiatan)) {
+            $anggota = is_array(data_get($firstKegiatan, 'anggota')) ? array_values(data_get($firstKegiatan, 'anggota')) : [];
+            $data['kegiatan'] = $firstKegiatan;
+            $data['kegiatan.id'] = data_get($firstKegiatan, 'id');
+            $data['kegiatan.judul_kegiatan'] = data_get($firstKegiatan, 'judul_kegiatan') ?? data_get($firstKegiatan, 'judul');
+            $data['kegiatan.tahun_usulan'] = data_get($firstKegiatan, 'tahun_usulan') ?? data_get($firstKegiatan, 'tahun');
+            $data['kegiatan.tahun_kegiatan'] = data_get($firstKegiatan, 'tahun_kegiatan');
+            $data['kegiatan.tahun_pelaksanaan'] = data_get($firstKegiatan, 'tahun_pelaksanaan');
+            $data['kegiatan.jenis_skim'] = data_get($firstKegiatan, 'jenis_skim');
+            $data['kegiatan.status_kegiatan'] = data_get($firstKegiatan, 'status_kegiatan');
+            $data['kegiatan.id_jenis_kegiatan'] = data_get($firstKegiatan, 'id_jenis_kegiatan');
+            $data['kegiatan.anggota[]'] = $anggota;
+            $data['kegiatan.anggota[].id_dosen'] = $this->joinDetailValues($anggota, 'id_dosen');
+            $data['kegiatan.anggota[].id_mahasiswa'] = $this->joinDetailValues($anggota, 'id_mahasiswa');
+            $data['kegiatan.anggota[].jenis_anggota'] = $this->joinDetailValues($anggota, 'jenis_anggota');
+            $data['kegiatan.anggota[].peran'] = $this->joinDetailValues($anggota, 'peran');
+            $data['kegiatan.pendanaan[]'] = data_get($firstKegiatan, 'pendanaan');
+            $data['kegiatan.luaran[]'] = data_get($firstKegiatan, 'luaran');
+            $data['kegiatan.evidence[]'] = data_get($firstKegiatan, 'evidence');
+        }
+
+        $luaranItems = is_array($collections['luaran'] ?? null) ? array_values($collections['luaran']) : [];
+        $firstLuaran = $luaranItems[0] ?? null;
+        if (is_array($firstLuaran)) {
+            $tautan = $this->firstDetailValue($firstLuaran, [
+                'tautan_buku', 'tautan_jurnal', 'tautan_seminar', 'tautan_hki', 'tautan_produk',
+            ]);
+            $data['luaran'] = $firstLuaran;
+            $data['luaran.id'] = data_get($firstLuaran, 'id');
+            $data['luaran.id_kegiatan'] = data_get($firstLuaran, 'id_kegiatan');
+            $data['luaran.id_jenis_luaran'] = data_get($firstLuaran, 'id_jenis_luaran');
+            $data['luaran.jenis_luaran.nama_jenis_luaran'] = data_get($firstLuaran, 'jenis_luaran.nama_jenis_luaran');
+            $data['luaran.jenis_luaran.indeks'] = data_get($firstLuaran, 'jenis_luaran.indeks');
+            $data['luaran.indeksasi'] = data_get($firstLuaran, 'indeksasi');
+            $data['luaran.nomor_sertifikat_hki'] = data_get($firstLuaran, 'nomor_sertifikat_hki');
+            $data['luaran.tautan_buku'] = $tautan;
+            $data['luaran.tautan_hki'] = $tautan;
+            $data['luaran.tautan_buku/jurnal/seminar/hki/produk'] = $tautan;
+            $data['luaran.tautan_hki/produk/jurnal/seminar/buku'] = $tautan;
+            $data['luaran.nama_produk'] = data_get($firstLuaran, 'nama_produk');
+            $data['luaran.jenis_produk'] = data_get($firstLuaran, 'jenis_produk');
+            $data['luaran.status_pengembangan'] = data_get($firstLuaran, 'status_pengembangan');
+            $data['luaran.tingkat_kesiapanterapan'] = data_get($firstLuaran, 'tingkat_kesiapanterapan');
+            $data['luaran.deskripsi_produk'] = data_get($firstLuaran, 'deskripsi_produk');
+        }
+
+        $kerjaSamaItems = is_array($collections['kerja_sama'] ?? null) ? array_values($collections['kerja_sama']) : [];
+        $firstKerjaSama = $kerjaSamaItems[0] ?? null;
+        if (is_array($firstKerjaSama)) {
+            $data['kerja_sama'] = $firstKerjaSama;
+            $data['kerja_sama.id'] = data_get($firstKerjaSama, 'id');
+            $data['kerja_sama.judul_kerja_sama'] = data_get($firstKerjaSama, 'judul_kerja_sama')
+                ?? data_get($firstKerjaSama, 'judul')
+                ?? data_get($firstKerjaSama, 'nama');
+            $data['kerja_sama.mitra.nama_mitra'] = data_get($firstKerjaSama, 'mitra.nama_mitra')
+                ?? data_get($firstKerjaSama, 'nama_mitra');
+            $data['kerja_sama.jenis_kerja_sama.nama_jenis_kerjasama'] = data_get($firstKerjaSama, 'jenis_kerja_sama.nama_jenis_kerjasama')
+                ?? data_get($firstKerjaSama, 'jenis_kerja_sama.nama_jenis_kerja_sama');
+            $data['kerja_sama.tingkat'] = data_get($firstKerjaSama, 'tingkat');
+            $data['kerja_sama.status'] = data_get($firstKerjaSama, 'status');
+            $data['kerja_sama.tanggal_mulai'] = data_get($firstKerjaSama, 'tanggal_mulai');
+            $data['kerja_sama.tanggal_selesai'] = data_get($firstKerjaSama, 'tanggal_selesai');
+            $data['kerja_sama.bentuk_kegiatan'] = data_get($firstKerjaSama, 'bentuk_kegiatan');
+            $data['kerja_sama.bukti_dokumen'] = data_get($firstKerjaSama, 'bukti_dokumen');
+            $data['kerjasama_aktif.total_aktif'] = count(array_filter($kerjaSamaItems, static fn (array $item): bool => strtolower((string) data_get($item, 'status')) === 'aktif'));
+            $data['kerjasama_aktif.kerjasama[]'] = $kerjaSamaItems;
+        }
+
+        $pattern = self::SUPLEMEN_MK_PATTERN[$kodeButir] ?? null;
+        $mataKuliahItems = is_array($context['mataKuliahItems']) ? $context['mataKuliahItems'] : [];
+        if (! $context['mkFallback'] && $context['mkListAvailable'] && $pattern !== null) {
+            $firstMataKuliah = null;
+            foreach ($mataKuliahItems as $item) {
+                $nama = (string) (data_get($item, 'nama_mata_kuliah') ?? data_get($item, 'nama') ?? '');
+                if (preg_match($pattern, $nama) === 1) {
+                    $firstMataKuliah = $item;
+
+                    break;
+                }
+            }
+            if (is_array($firstMataKuliah)) {
+                $data['mata_kuliah'] = $firstMataKuliah;
+                $data['mata_kuliah.id'] = data_get($firstMataKuliah, 'id');
+                $data['mata_kuliah.kode_mata_kuliah'] = data_get($firstMataKuliah, 'kode_mata_kuliah');
+                $data['mata_kuliah.nama_mata_kuliah'] = data_get($firstMataKuliah, 'nama_mata_kuliah') ?? data_get($firstMataKuliah, 'nama');
+                $data['mata_kuliah.sks_teori'] = data_get($firstMataKuliah, 'sks_teori');
+                $data['mata_kuliah.sks_praktik'] = data_get($firstMataKuliah, 'sks_praktik');
+            }
+        }
+
+        return $data;
+    }
+
+    /**
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
@@ -716,9 +918,18 @@ class AutoEvidenceAttachService
             return $data;
         }
 
-        $fields = $transformasi['field_mapping'] ?? $transformasi['fields'] ?? $transformasi['mapping'] ?? [];
+        $fields = $transformasi['field_mapping'] ?? $transformasi['fields'] ?? $transformasi['mapping']
+            ?? $transformasi['field_api'] ?? [];
         foreach ((array) $fields as $target => $source) {
-            if (is_string($source)) {
+            if (is_int($target) && is_string($source)) {
+                $field = $this->normalizeMappingKey($source);
+                if ($field !== '' && ! array_key_exists($field, $data)) {
+                    $data[$field] = data_get($data, $field);
+                }
+
+                continue;
+            }
+            if (is_string($target) && is_string($source) && ! array_key_exists($target, $data)) {
                 $data[$target] = data_get($data, $source);
             }
         }
@@ -763,6 +974,14 @@ class AutoEvidenceAttachService
 
         foreach ($templates as $template) {
             foreach ((array) ($template->field_mapping ?? []) as $key => $source) {
+                if (is_int($key) && is_string($source)) {
+                    $field = $this->normalizeMappingKey($source);
+                    if ($field !== '' && ! array_key_exists($field, $data)) {
+                        $data[$field] = data_get($data, $field);
+                    }
+
+                    continue;
+                }
                 if (! is_string($key) || $key === '' || ! is_string($source) || array_key_exists($key, $data)) {
                     continue;
                 }
@@ -771,6 +990,19 @@ class AutoEvidenceAttachService
         }
 
         return $data;
+    }
+
+    private function normalizeMappingKey(string $key): string
+    {
+        $key = trim($key);
+        if (str_contains($key, ' (')) {
+            $key = trim(explode(' (', $key, 2)[0]);
+        }
+        if (str_contains($key, '/')) {
+            $key = trim(explode('/', $key, 2)[0]);
+        }
+
+        return $key;
     }
 
     /**
@@ -852,6 +1084,38 @@ class AutoEvidenceAttachService
     }
 
     /**
+     * @param  array<int, array<string, mixed>>  $items
+     */
+    private function joinDetailValues(array $items, string $key): ?string
+    {
+        $values = [];
+        foreach ($items as $item) {
+            $value = data_get($item, $key);
+            if (is_scalar($value) && trim((string) $value) !== '') {
+                $values[] = trim((string) $value);
+            }
+        }
+
+        return $values !== [] ? implode(', ', $values) : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $item
+     * @param  array<int, string>  $keys
+     */
+    private function firstDetailValue(array $item, array $keys): mixed
+    {
+        foreach ($keys as $key) {
+            $value = data_get($item, $key);
+            if (is_scalar($value) && trim((string) $value) !== '') {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @param  array<int, array<string, mixed>>  $dosenList
      */
     private function isDosenFallback(DosenApiService $dosenApi, array $dosenList): bool
@@ -895,7 +1159,10 @@ class AutoEvidenceAttachService
             'external_dosen_list_',
             'external_akademik_mhs_summary_',
             'external_akademik_mk_summary_',
+            'external_akademik_mk_list_v1_',
+            'external_akademik_lulusan_ringkasan_',
             'external_tridharma_summary_v2_',
+            'external_tridharma_collections_v1_',
         ] as $prefix) {
             Cache::forget($prefix.$suffix);
         }

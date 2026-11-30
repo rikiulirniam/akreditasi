@@ -25,23 +25,81 @@ class TridharmaApiService
      */
     public function getSummary(?string $token = null): array
     {
-        $authToken = $token ?? $this->token;
-        $cacheKey = 'external_tridharma_summary_v2_'.md5((string) $authToken);
+        $collections = $this->getCollections($token);
 
-        return Cache::remember($cacheKey, now()->addMinutes(10), function () use ($authToken) {
+        if (($collections['_meta']['available'] ?? false) && ! ($collections['_meta']['is_simulation'] ?? true)) {
+            return $this->buildSummaryFromApi(
+                $collections['kegiatan'] ?? null,
+                $collections['luaran'] ?? null,
+                $collections['kerja_sama'] ?? null,
+            );
+        }
+
+        return $this->getCuratedSummary(false);
+    }
+
+    /**
+     * Koleksi mentah dari endpoint Tridharma yang dipakai narasi per butir.
+     *
+     * Null pada salah satu koleksi berarti endpoint tersebut tidak tersedia;
+     * nilai fallback tidak pernah dipakai sebagai angka/detail resmi.
+     *
+     * @return array{kegiatan: array<int, array<string, mixed>>|null, luaran: array<int, array<string, mixed>>|null, kerja_sama: array<int, array<string, mixed>>|null, _meta: array<string, mixed>}
+     */
+    public function getCollections(?string $token = null): array
+    {
+        $authToken = $token ?? $this->token;
+        $cacheKey = 'external_tridharma_collections_v1_'.md5((string) $authToken);
+
+        return Cache::remember($cacheKey, now()->addMinutes(10), function () use ($authToken): array {
+            $meta = [
+                'source' => 'fallback',
+                'available' => false,
+                'is_simulation' => true,
+                'endpoints' => ['/kegiatan', '/luaran', '/kerja-sama'],
+                'sources' => [
+                    'penelitian' => ['available' => false, 'is_simulation' => true],
+                    'pkm' => ['available' => false, 'is_simulation' => true],
+                    'publikasi' => ['available' => false, 'is_simulation' => true],
+                    'hki' => ['available' => false, 'is_simulation' => true],
+                    'kerjasama' => ['available' => false, 'is_simulation' => true],
+                ],
+            ];
+
             try {
                 $activities = $this->fetchCollection('/kegiatan', $authToken);
                 $outputs = $this->fetchCollection('/luaran', $authToken);
                 $partnerships = $this->fetchCollection('/kerja-sama', $authToken);
 
                 if ($activities !== null || $outputs !== null || $partnerships !== null) {
-                    return $this->buildSummaryFromApi($activities, $outputs, $partnerships);
+                    return [
+                        'kegiatan' => $activities,
+                        'luaran' => $outputs,
+                        'kerja_sama' => $partnerships,
+                        '_meta' => array_merge($meta, [
+                            'source' => 'api',
+                            'available' => true,
+                            'is_simulation' => false,
+                            'sources' => [
+                                'penelitian' => ['available' => $activities !== null, 'is_simulation' => false],
+                                'pkm' => ['available' => $activities !== null, 'is_simulation' => false],
+                                'publikasi' => ['available' => $outputs !== null, 'is_simulation' => false],
+                                'hki' => ['available' => $outputs !== null, 'is_simulation' => false],
+                                'kerjasama' => ['available' => $partnerships !== null, 'is_simulation' => false],
+                            ],
+                        ]),
+                    ];
                 }
             } catch (Exception) {
                 // API Kelompok 2 unreachable / token tidak tersedia -> fallback ditandai sebagai simulasi.
             }
 
-            return $this->getCuratedSummary(false);
+            return [
+                'kegiatan' => null,
+                'luaran' => null,
+                'kerja_sama' => null,
+                '_meta' => $meta,
+            ];
         });
     }
 
@@ -146,7 +204,10 @@ class TridharmaApiService
             : count(array_filter($outputs, fn (array $item): bool => str_contains($outputName($item), 'internasional')));
         $national = $outputs === null
             ? null
-            : count(array_filter($outputs, fn (array $item): bool => str_contains($outputName($item), 'nasional')));
+            : count(array_filter(
+                $outputs,
+                fn (array $item): bool => preg_match('/(?<![a-z])nasional(?![a-z])/i', $outputName($item)) === 1,
+            ));
         $prosiding = $outputs === null
             ? null
             : count(array_filter($outputs, fn (array $item): bool => str_contains($outputName($item), 'prosiding')));

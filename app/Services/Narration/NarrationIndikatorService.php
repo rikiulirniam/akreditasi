@@ -56,7 +56,8 @@ class NarrationIndikatorService
                 : $this->resolveStatus($field, $data, $snapshot);
             $skor = $this->scoreFor($status);
             $bobot = (float) ($aspek->bobot_aspek ?? 1.0);
-            $hasData = $field !== null && data_get($data, $field) !== null;
+            $hasData = $field !== null
+                && (array_key_exists($field, $data) ? $data[$field] : data_get($data, $field)) !== null;
 
             if ($hasData) {
                 $bobotData += $bobot;
@@ -385,7 +386,7 @@ class NarrationIndikatorService
      */
     private function resolveStatus(string $field, array $data, array $snapshot): string
     {
-        $value = data_get($data, $field);
+        $value = array_key_exists($field, $data) ? $data[$field] : data_get($data, $field);
         if ($value === null || $value === '') {
             return self::STATUS_BELUM_DINILAI;
         }
@@ -522,7 +523,10 @@ class NarrationIndikatorService
         }
 
         return preg_replace_callback('/\{([^{}]+)\}/', function (array $matches) use ($data): string {
-            $value = data_get($data, $this->normalizePlaceholder($matches[1]));
+            $key = $this->normalizePlaceholder($matches[1]);
+            // field_api lama memakai kunci dotted/bracket seperti "kegiatan.anggota[].id_dosen".
+            // Kunci tersebut sengaja disimpan flat di snapshot, jadi cek literal lebih dulu.
+            $value = array_key_exists($key, $data) ? $data[$key] : data_get($data, $key);
 
             if ($value === null || $value === '') {
                 return '[belum tersedia]';

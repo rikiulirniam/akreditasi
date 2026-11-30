@@ -301,8 +301,30 @@ class ProdiApiService
      */
     public function getMataKuliahSummary(?string $token = null): array
     {
+        $list = $this->getMataKuliahList($token);
+
+        if (($list['_meta']['available'] ?? false) && ! ($list['_meta']['is_simulation'] ?? true)) {
+            return $this->classifyMataKuliah($list['items'] ?? []);
+        }
+
+        return [
+            'total_mk' => 48,
+            'mk_inti_komputasi' => 14,
+            'mk_domain_trk' => 12,
+            'mk_matematika' => 4,
+            'mk_capstone' => 2,
+        ];
+    }
+
+    /**
+     * Daftar mata kuliah mentah dari API Akademik untuk placeholder Suplemen.
+     *
+     * @return array{items: array<int, array<string, mixed>>, _meta: array<string, mixed>}
+     */
+    public function getMataKuliahList(?string $token = null): array
+    {
         $authToken = $token ?? $this->token;
-        $cacheKey = 'external_akademik_mk_summary_'.md5((string) $authToken);
+        $cacheKey = 'external_akademik_mk_list_v1_'.md5((string) $authToken);
 
         return Cache::remember($cacheKey, now()->addMinutes(10), function () use ($authToken): array {
             try {
@@ -316,7 +338,14 @@ class ProdiApiService
                     $items = isset($payload['data']) && is_array($payload['data']) ? $payload['data'] : $payload;
 
                     if (is_array($items) && count($items) > 0) {
-                        return $this->classifyMataKuliah($items);
+                        return [
+                            'items' => array_values(array_filter($items, 'is_array')),
+                            '_meta' => [
+                                'source' => 'akademik:/api/mata-kuliah',
+                                'available' => true,
+                                'is_simulation' => false,
+                            ],
+                        ];
                     }
                 }
             } catch (Exception) {
@@ -324,11 +353,12 @@ class ProdiApiService
             }
 
             return [
-                'total_mk' => 48,
-                'mk_inti_komputasi' => 14,
-                'mk_domain_trk' => 12,
-                'mk_matematika' => 4,
-                'mk_capstone' => 2,
+                'items' => [],
+                '_meta' => [
+                    'source' => 'akademik:/api/mata-kuliah',
+                    'available' => false,
+                    'is_simulation' => true,
+                ],
             ];
         });
     }

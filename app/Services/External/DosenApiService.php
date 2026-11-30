@@ -224,6 +224,15 @@ class DosenApiService
             'status_homebase' => $statusHomebase,
             'email' => $this->normalizeStringValue($dosen['email'] ?? null, '-'),
             'bidang_minat' => $this->normalizeStringValue($dosen['bidang_minat'] ?? $dosen['keahlian'] ?? null, '-'),
+            // Field mentah ini dipakai AutoEvidenceAttachService untuk menghitung
+            // jumlah DTPS homebase dan persentase doktor dari API nyata.
+            'id_prodi' => $dosen['id_prodi'] ?? $dosen['prodi_id'] ?? null,
+            'kode_prodi' => $dosen['kode_prodi'] ?? null,
+            'nama_prodi' => $dosen['nama_prodi'] ?? null,
+            'pendidikan_terakhir' => $dosen['pendidikan_terakhir'] ?? $dosen['pendidikan'] ?? $dosen['kualifikasi'] ?? null,
+            'jabatan_akademik' => $dosen['jabatan_akademik'] ?? $dosen['jabatan_fungsional'] ?? $dosen['jafung'] ?? null,
+            'status_dosen' => $dosen['status_dosen'] ?? null,
+            'sertifikasi_dosen' => $dosen['sertifikasi_dosen'] ?? $dosen['is_certified'] ?? null,
         ];
     }
 
