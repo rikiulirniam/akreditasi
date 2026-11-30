@@ -510,7 +510,16 @@ class ScoringFormulaLAMTest extends TestCase
         ]);
 
         // Butir ber-API belum dinilai (bobot 4.0 -> 4 × (3/4) = 3.0)
-        $this->createIndikatorWithRubriks($instrumen, 'B', 'B.1', '2.2.A', 4.00);
+        $butirDosen = $this->createIndikatorWithRubriks($instrumen, 'B', 'B.1', '2.2.A', 4.00);
+        $butirDosen->update([
+            'kode_butir' => '2.2.A',
+            'deskripsi_indikator' => 'Butir 2.2.A: sarana dan rasio dosen tetap terhadap mahasiswa',
+            'kategori_automasi' => 'skor_otomatis',
+            'mode_skoring' => 'auto',
+            'sumber_data' => ['Akademik (K1)', 'Tridharma (K2)'],
+            'endpoint' => ['/api/dosen', '/api/v1/dosen/rasio'],
+            'transformasi' => ['field_api' => ['rasio.total_dtps']],
+        ]);
 
         // Kode D4 statis tidak boleh memicu simulasi pada instrumen Sarjana.
         $this->createIndikatorWithRubriks($instrumen, 'E', 'E.1', 'E.1.1', 5.00);

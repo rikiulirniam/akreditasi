@@ -200,6 +200,10 @@ Route::prefix('v1')->middleware('jwt.auth')->group(function () {
         Route::get('projects/{id}/scoring-simulation', [ProjectAkreditasiController::class, 'scoringSimulation']);
     });
 
+    // Daftar indikator per project untuk halaman penilaian/reviewer (read-only).
+    Route::get('projects/{id}/indicators', [ProjectAkreditasiController::class, 'indicators'])
+        ->middleware('role:administrator,kaprodi,reviewer,dosen');
+
     // Update status project akreditasi: PATCH khusus Kaprodi, PUT untuk Administrator & Kaprodi
     Route::patch('projects/{id}/status', [ProjectAkreditasiController::class, 'updateStatus'])
         ->middleware('role:kaprodi');

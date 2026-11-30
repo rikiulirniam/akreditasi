@@ -142,24 +142,26 @@ class NarrationIndikatorService
         array $evaluasi,
         ?string $kategoriData = null,
     ): array {
-        $data = (array) data_get($snapshot, 'data', []);
         $kategori = strtolower($kategoriData ?? (string) ($indikator->kategori_automasi ?? ''));
         $isManual = str_contains($kategori, 'manual') && ! str_contains($kategori, 'otomatis');
         $tersediaText = (string) ($template?->template_tersedia ?? '');
         $tidakTersediaText = (string) ($template?->template_tidak_tersedia ?? '');
+        $context = $this->templateContext($indikator, $snapshot, $evaluasi, $template);
 
         if ($template === null) {
+            $fallback = $tidakTersediaText !== ''
+                ? $tidakTersediaText
+                : 'Template narasi untuk butir '.(string) ($indikator->kode_butir ?? $indikator->kode_indikator ?? '').' belum dikonfigurasi.';
+
             return [
-                'kalimat_otomatis' => $tidakTersediaText !== ''
-                    ? $tidakTersediaText
-                    : 'Template narasi untuk butir '.(string) ($indikator->kode_butir ?? $indikator->kode_indikator ?? '').' belum dikonfigurasi.',
+                'kalimat_otomatis' => $this->fillTemplate($fallback, $context),
                 'status_kalimat' => $isManual ? 'belum_dibuat' : 'tidak_tersedia',
             ];
         }
 
         if ($isManual) {
             return [
-                'kalimat_otomatis' => $this->fillTemplate($tersediaText !== '' ? $tersediaText : $tidakTersediaText, $data),
+                'kalimat_otomatis' => $this->fillTemplate($tersediaText !== '' ? $tersediaText : $tidakTersediaText, $context),
                 'status_kalimat' => 'belum_dibuat',
             ];
         }
@@ -168,7 +170,7 @@ class NarrationIndikatorService
         $isSimulation = (bool) data_get($snapshot, 'is_simulation', false);
         if (! $available || $isSimulation) {
             return [
-                'kalimat_otomatis' => $tidakTersediaText,
+                'kalimat_otomatis' => $this->fillTemplate($tidakTersediaText, $context),
                 'status_kalimat' => 'tidak_tersedia',
             ];
         }
@@ -176,15 +178,15 @@ class NarrationIndikatorService
         $text = (string) ($template->template_kalimat_otomatis ?: $tersediaText);
         if ($text === '') {
             return [
-                'kalimat_otomatis' => $tidakTersediaText,
+                'kalimat_otomatis' => $this->fillTemplate($tidakTersediaText, $context),
                 'status_kalimat' => 'tidak_tersedia',
             ];
         }
 
-        $filled = $this->fillTemplate($text, $data);
+        $filled = $this->fillTemplate($text, $context);
         if (str_contains($filled, '[belum tersedia]')) {
             return [
-                'kalimat_otomatis' => $tidakTersediaText,
+                'kalimat_otomatis' => $this->fillTemplate($tidakTersediaText, $context),
                 'status_kalimat' => 'tidak_tersedia',
             ];
         }
@@ -453,6 +455,64 @@ class NarrationIndikatorService
     }
 
     /**
+     * Konteks dinamis yang dipakai placeholder template: data API + identitas butir + aspek.
+     *
+     * @param  array<string, mixed>  $snapshot
+     * @param  array<string, mixed>  $evaluasi
+     * @return array<string, mixed>
+     */
+    private function templateContext(
+        Indikator $indikator,
+        array $snapshot,
+        array $evaluasi,
+        ?TemplateNarasiIndikator $template,
+    ): array {
+        $indikator->loadMissing('subkriteria.kriteria');
+        $subkriteria = $indikator->subkriteria;
+        $kriteria = $subkriteria?->kriteria;
+        $data = (array) data_get($snapshot, 'data', []);
+
+        $daftarAspek = collect($evaluasi['detail'] ?? [])
+            ->pluck('teks')
+            ->filter(fn ($teks): bool => filled($teks))
+            ->implode(', ');
+        $syaratUnggul = filled($evaluasi['syarat_unggul_teks'] ?? null)
+            ? (string) $evaluasi['syarat_unggul_teks']
+            : (filled($indikator->syarat_unggul) ? (string) $indikator->syarat_unggul : null);
+
+        $context = array_merge($data, [
+            'nama_subkriteria' => $subkriteria?->nama_subkriteria,
+            'kode_subkriteria' => $subkriteria?->kode_subkriteria,
+            'nama_kriteria' => $kriteria?->nama_kriteria,
+            'kode_kriteria' => $kriteria?->kode_kriteria,
+            'kode_butir' => $indikator->kode_butir ?? $indikator->kode_indikator,
+            'deskripsi_indikator' => $indikator->deskripsi_indikator,
+            'elemen_penilaian' => $indikator->elemen_penilaian,
+            'daftar_aspek' => $daftarAspek !== '' ? $daftarAspek : null,
+            'syarat_unggul' => $syaratUnggul,
+        ]);
+
+        // Alias untuk field_mapping lama yang memakai notasi "prodi.nama_prodi" atau "upps.nama_upps/nama".
+        $context['prodi.kode_prodi'] ??= data_get($data, 'kode_prodi');
+        $context['prodi.nama_prodi'] ??= data_get($data, 'nama_program_studi');
+        $context['prodi.nama'] ??= data_get($data, 'nama_program_studi');
+        $context['upps.nama_upps'] ??= data_get($data, 'nama_perguruan_tinggi');
+        $context['upps.nama'] ??= data_get($data, 'nama_perguruan_tinggi');
+
+        foreach ((array) ($template->field_mapping ?? []) as $field) {
+            if (! is_string($field) || $field === '') {
+                continue;
+            }
+            $key = $this->normalizePlaceholder($field);
+            if ($key !== '' && ! array_key_exists($key, $context)) {
+                $context[$key] = null;
+            }
+        }
+
+        return $context;
+    }
+
+    /**
      * @param  array<string, mixed>  $data
      */
     private function fillTemplate(string $template, array $data): string
@@ -461,8 +521,8 @@ class NarrationIndikatorService
             return '';
         }
 
-        return preg_replace_callback('/\{([a-zA-Z0-9_.]+)\}/', function (array $matches) use ($data): string {
-            $value = data_get($data, $matches[1]);
+        return preg_replace_callback('/\{([^{}]+)\}/', function (array $matches) use ($data): string {
+            $value = data_get($data, $this->normalizePlaceholder($matches[1]));
 
             if ($value === null || $value === '') {
                 return '[belum tersedia]';
@@ -479,5 +539,21 @@ class NarrationIndikatorService
 
             return (string) $value;
         }, $template) ?? $template;
+    }
+
+    /**
+     * Bersihkan notasi placeholder lama menjadi kunci data yang bisa dicari.
+     */
+    private function normalizePlaceholder(string $key): string
+    {
+        $key = trim($key);
+        if (str_contains($key, ' (')) {
+            $key = trim(explode(' (', $key, 2)[0]);
+        }
+        if (str_contains($key, '/')) {
+            $key = trim(explode('/', $key, 2)[0]);
+        }
+
+        return $key;
     }
 }

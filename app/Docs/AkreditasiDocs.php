@@ -98,6 +98,94 @@ class AkreditasiDocs
             new OA\Response(response: 404, description: 'Project tidak ditemukan', content: new OA\JsonContent(ref: '#/components/schemas/ApiResponseNotFound')),
         ]
     )]
+    #[OA\Get(
+        path: '/projects/{id}/indicators',
+        summary: 'Daftar indikator/butir milik project untuk halaman penilaian',
+        description: 'Mengambil seluruh indikator dari instrumen yang melekat pada project (kombinasi versi, jenjang, dan jenis instrumen). Tiap entri menyertakan `perhitungan` spesifik indikator (mode auto/manual, formula, sumber_data, field_input, threshold, dan alasan). Hanya indikator pada project ini yang dikembalikan, diurutkan berdasarkan urutan_butir, kode_butir, lalu kode_indikator. Dapat dibaca oleh administrator, kaprodi, reviewer (fallback kompatibilitas), dan dosen.',
+        tags: ['Akreditasi - Project'],
+        security: [['BearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'), description: 'ID Project Akreditasi'),
+        ],
+        responses: [
+            new OA\Response(
+                response: 200,
+                description: 'Daftar indikator project berhasil diambil',
+                content: new OA\JsonContent(
+                    properties: [
+                        new OA\Property(property: 'success', type: 'boolean', example: true),
+                        new OA\Property(property: 'message', type: 'string', example: 'Daftar indikator project berhasil diambil'),
+                        new OA\Property(
+                            property: 'data',
+                            type: 'object',
+                            properties: [
+                                new OA\Property(property: 'id_project', type: 'integer', example: 4),
+                                new OA\Property(property: 'id_instrumen', type: 'integer', nullable: true, example: 3),
+                                new OA\Property(property: 'total', type: 'integer', example: 82),
+                                new OA\Property(
+                                    property: 'indikator',
+                                    type: 'array',
+                                    items: new OA\Items(
+                                        properties: [
+                                            new OA\Property(property: 'id', type: 'integer', example: 12),
+                                            new OA\Property(property: 'id_indikator', type: 'integer', example: 12, description: 'Alias id, dipakai sebagai indicatorId pada endpoint narasi/evidence/penilaian'),
+                                            new OA\Property(property: 'kode_indikator', type: 'string', example: 'IND-2.2.a'),
+                                            new OA\Property(property: 'kode_butir', type: 'string', nullable: true, example: '2.2.a'),
+                                            new OA\Property(property: 'deskripsi_indikator', type: 'string', nullable: true, example: 'Rasio dosen tetap terhadap mahasiswa'),
+                                            new OA\Property(property: 'elemen_penilaian', type: 'string', nullable: true, example: 'Kualifikasi dan kecukupan dosen tetap'),
+                                            new OA\Property(property: 'label', type: 'string', example: '2.2.a - Kualifikasi dan kecukupan dosen tetap', description: 'Teks siap tampil: kode_butir/kode_indikator + elemen_penilaian (jika ada, else deskripsi_indikator)'),
+                                            new OA\Property(property: 'bobot', type: 'number', format: 'float', example: 4),
+                                            new OA\Property(property: 'urutan_butir', type: 'integer', nullable: true, example: 7),
+                                            new OA\Property(property: 'kategori_automasi', type: 'string', nullable: true, example: 'dosen'),
+                                            new OA\Property(property: 'mode_skoring', type: 'string', nullable: true, example: 'otomatis'),
+                                            new OA\Property(property: 'syarat_unggul', type: 'string', nullable: true, example: 'Memiliki minimal 5 dosen tetap homebase'),
+                                            new OA\Property(property: 'sumber_data', type: 'array', items: new OA\Items(type: 'string'), example: ['tridharma:/api/dosen']),
+                                            new OA\Property(property: 'endpoint', type: 'array', items: new OA\Items(type: 'string'), example: []),
+                                            new OA\Property(property: 'id_subkriteria', type: 'integer', example: 5),
+                                            new OA\Property(property: 'kode_subkriteria', type: 'string', nullable: true, example: 'C.2.2'),
+                                            new OA\Property(property: 'nama_subkriteria', type: 'string', nullable: true, example: 'Dosen tetap'),
+                                            new OA\Property(property: 'id_kriteria', type: 'integer', nullable: true, example: 3),
+                                            new OA\Property(property: 'kode_kriteria', type: 'string', nullable: true, example: 'C.2'),
+                                            new OA\Property(property: 'nama_kriteria', type: 'string', nullable: true, example: 'Relevansi Pendidikan'),
+                                            new OA\Property(property: 'jumlah_aspek', type: 'integer', example: 2),
+                                            new OA\Property(property: 'jumlah_rubrik', type: 'integer', example: 4),
+                                            new OA\Property(
+                                                property: 'perhitungan',
+                                                type: 'object',
+                                                description: 'Rule perhitungan spesifik indikator. Dipilih dari kode_butir + elemen/deskripsi/metadata; manual bila tidak ada rule eksplisit.',
+                                                properties: [
+                                                    new OA\Property(property: 'mode', type: 'string', enum: ['auto', 'manual'], example: 'auto'),
+                                                    new OA\Property(property: 'kategori', type: 'string', enum: ['otomatis', 'manual'], example: 'otomatis'),
+                                                    new OA\Property(property: 'status', type: 'string', enum: ['tersedia', 'manual', 'rule_tidak_cocok'], example: 'tersedia'),
+                                                    new OA\Property(property: 'rule', type: 'string', nullable: true, example: 'dosen'),
+                                                    new OA\Property(property: 'kode_rule', type: 'string', nullable: true, example: '2.2.A'),
+                                                    new OA\Property(property: 'kode_butir', type: 'string', nullable: true, example: '2.2.A'),
+                                                    new OA\Property(property: 'sumber_kode', type: 'string', enum: ['kode_butir', 'kode_indikator_fallback'], example: 'kode_butir'),
+                                                    new OA\Property(property: 'elemen_penilaian', type: 'string', nullable: true, example: 'Rasio dosen tetap terhadap mahasiswa'),
+                                                    new OA\Property(property: 'formula', type: 'string', nullable: true, example: 'NA dosen = rata-rata skor(RMD, PDS3, PJLK)'),
+                                                    new OA\Property(property: 'sumber_data', type: 'array', items: new OA\Items(type: 'string'), example: ['Akademik (K1): /api/mahasiswa']),
+                                                    new OA\Property(property: 'field_input', type: 'array', items: new OA\Items(type: 'string'), example: ['rasio.total_dtps']),
+                                                    new OA\Property(property: 'threshold', type: 'object', nullable: true, example: ['skor_rubrik_minimum_unggul' => 3.0]),
+                                                    new OA\Property(property: 'alasan', type: 'string', nullable: true, example: null),
+                                                    new OA\Property(property: 'catatan', type: 'string', nullable: true, example: null),
+                                                    new OA\Property(property: 'butuh_verifikasi_manual', type: 'boolean', example: false),
+                                                    new OA\Property(property: 'dapat_disimulasi', type: 'boolean', example: true),
+                                                ]
+                                            ),
+                                        ]
+                                    )
+                                ),
+                            ]
+                        ),
+                        new OA\Property(property: 'errors', type: 'null', example: null),
+                    ]
+                )
+            ),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Akses ditolak (role tidak diizinkan)'),
+            new OA\Response(response: 404, description: 'Project tidak ditemukan'),
+        ]
+    )]
     #[OA\Post(
         path: '/projects/quick-create',
         summary: 'Pembuatan Cepat Project TRK (1-Klik)',
@@ -305,7 +393,7 @@ class AkreditasiDocs
     #[OA\Get(
         path: '/narasi-templates/resolve',
         summary: 'Mendapatkan template narasi untuk satu indikator',
-        description: 'Frontend memakai endpoint ini setelah memilih butir; tidak perlu dropdown template manual. Bila template belum ada, response tetap 200 dengan template=null dan fallback=true.',
+        description: 'Frontend memakai endpoint ini setelah memilih butir; tidak perlu dropdown template manual. Response menyertakan `perhitungan` per indikator agar halaman pengaturan narasi menampilkan formula yang tepat. Bila template belum ada, response tetap 200 dengan template=null dan fallback=true.',
         tags: ['Akreditasi - Project'],
         security: [['BearerAuth' => []]],
         parameters: [
@@ -324,6 +412,29 @@ class AkreditasiDocs
                             new OA\Property(property: 'id_indikator', type: 'integer'),
                             new OA\Property(property: 'kode_butir', type: 'string'),
                             new OA\Property(property: 'kategori_data', type: 'string'),
+                            new OA\Property(
+                                property: 'perhitungan',
+                                type: 'object',
+                                description: 'Rule perhitungan indikator yang dipakai halaman pengaturan narasi. Berisi mode, formula, sumber_data, field_input, threshold, kategori, dan alasan bila manual/tidak cocok.',
+                                properties: [
+                                    new OA\Property(property: 'mode', type: 'string', enum: ['auto', 'manual'], example: 'auto'),
+                                    new OA\Property(property: 'kategori', type: 'string', enum: ['otomatis', 'manual'], example: 'otomatis'),
+                                    new OA\Property(property: 'status', type: 'string', enum: ['tersedia', 'manual', 'rule_tidak_cocok'], example: 'tersedia'),
+                                    new OA\Property(property: 'rule', type: 'string', nullable: true, example: 'publikasi'),
+                                    new OA\Property(property: 'kode_rule', type: 'string', nullable: true, example: '3.2.C'),
+                                    new OA\Property(property: 'kode_butir', type: 'string', nullable: true, example: '3.2.C'),
+                                    new OA\Property(property: 'sumber_kode', type: 'string', enum: ['kode_butir', 'kode_indikator_fallback'], example: 'kode_butir'),
+                                    new OA\Property(property: 'elemen_penilaian', type: 'string', nullable: true),
+                                    new OA\Property(property: 'formula', type: 'string', nullable: true),
+                                    new OA\Property(property: 'sumber_data', type: 'array', items: new OA\Items(type: 'string')),
+                                    new OA\Property(property: 'field_input', type: 'array', items: new OA\Items(type: 'string')),
+                                    new OA\Property(property: 'threshold', type: 'object', nullable: true),
+                                    new OA\Property(property: 'alasan', type: 'string', nullable: true),
+                                    new OA\Property(property: 'catatan', type: 'string', nullable: true),
+                                    new OA\Property(property: 'butuh_verifikasi_manual', type: 'boolean', example: false),
+                                    new OA\Property(property: 'dapat_disimulasi', type: 'boolean', example: true),
+                                ]
+                            ),
                             new OA\Property(property: 'template', type: 'object', nullable: true),
                             new OA\Property(property: 'fallback', type: 'boolean', example: false),
                             new OA\Property(property: 'alasan_fallback', type: 'string', nullable: true),
@@ -341,7 +452,7 @@ class AkreditasiDocs
     #[OA\Get(
         path: '/narasi-templates',
         summary: 'Mendapatkan daftar template narasi level indikator',
-        description: 'Gunakan id_indikator atau id_project agar frontend tidak perlu memilih template manual. Endpoint lama per subkriteria tersedia di /narasi-templates-subkriteria.',
+        description: 'Gunakan id_indikator atau id_project agar frontend tidak perlu memilih template manual. Cocok untuk halaman pengaturan narasi Kaprodi: tiap entri menyertakan identitas butir, subkriteria, dan kriteria. Endpoint lama per subkriteria tersedia di /narasi-templates-subkriteria.',
         tags: ['Akreditasi - Project'],
         security: [['BearerAuth' => []]],
         parameters: [
@@ -374,7 +485,23 @@ class AkreditasiDocs
                                 new OA\Property(property: 'endpoint', type: 'array', items: new OA\Items(type: 'string')),
                                 new OA\Property(property: 'prioritas', type: 'integer', example: 1),
                                 new OA\Property(property: 'is_active', type: 'boolean', example: true),
-                                new OA\Property(property: 'indikator', type: 'object', nullable: true),
+                                new OA\Property(
+                                    property: 'indikator',
+                                    type: 'object',
+                                    nullable: true,
+                                    description: 'Identitas butir untuk halaman pengaturan narasi',
+                                    properties: [
+                                        new OA\Property(property: 'id', type: 'integer', example: 12),
+                                        new OA\Property(property: 'kode_indikator', type: 'string', example: 'IND-2.2.A'),
+                                        new OA\Property(property: 'kode_butir', type: 'string', nullable: true, example: '2.2.A'),
+                                        new OA\Property(property: 'deskripsi_indikator', type: 'string', nullable: true, example: 'Rasio dosen terhadap mahasiswa'),
+                                        new OA\Property(property: 'nama_subkriteria', type: 'string', nullable: true, example: 'Dosen tetap'),
+                                        new OA\Property(property: 'kode_subkriteria', type: 'string', nullable: true, example: 'C.2.2'),
+                                        new OA\Property(property: 'nama_kriteria', type: 'string', nullable: true, example: 'Relevansi Pendidikan'),
+                                        new OA\Property(property: 'kode_kriteria', type: 'string', nullable: true, example: 'C.2'),
+                                        new OA\Property(property: 'bobot', type: 'number', format: 'float', example: 4),
+                                    ]
+                                ),
                             ]
                         )),
                         new OA\Property(property: 'errors', type: 'null', example: null),

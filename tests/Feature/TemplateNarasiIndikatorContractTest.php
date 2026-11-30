@@ -137,6 +137,8 @@ class TemplateNarasiIndikatorContractTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id_indikator', $this->indikatorBertemplate->id)
             ->assertJsonPath('data.0.indikator.id', $this->indikatorBertemplate->id)
+            ->assertJsonPath('data.0.indikator.nama_subkriteria', 'Dosen tetap')
+            ->assertJsonPath('data.0.indikator.kode_kriteria', 'C.2')
             ->assertJsonPath('data.0.nama_template', 'Template dosen butir 2.2.a');
 
         $item = $response->json('data.0');

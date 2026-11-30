@@ -195,8 +195,16 @@ class ScoringResultTest extends TestCase
     public function test_is_simulated_true_when_non_data_indicator_unassessed(): void
     {
         [$project, $instrumen] = $this->createBaseProject();
-        // Simulasi mengikuti metadata kategori_automasi, bukan kode D4 statis.
-        $this->createIndikatorWithRubriks($instrumen, 'E', 'E.1', 'E.1.1', 40.0, 'skor otomatis');
+        // Simulasi mengikuti metadata kategori_automasi + rule eksplisit, bukan kode D4 statis.
+        $indikator = $this->createIndikatorWithRubriks($instrumen, 'E', 'E.1', '6.2', 40.0, 'skor otomatis');
+        $indikator->update([
+            'kode_butir' => '6.2',
+            'deskripsi_indikator' => 'Butir 6.2: kerjasama dengan DUDIKA dan pengakuan masyarakat',
+            'mode_skoring' => 'auto',
+            'sumber_data' => ['Tridharma (K2)'],
+            'endpoint' => ['/api/v1/kerjasama/aktif'],
+            'transformasi' => ['field_api' => ['kerjasama_aktif.total_aktif']],
+        ]);
 
         $token = $this->generateToken('KAPRODI');
         $response = $this->withHeader('Authorization', 'Bearer '.$token)
@@ -204,7 +212,7 @@ class ScoringResultTest extends TestCase
 
         $response->assertStatus(200)
             ->assertJsonPath('data.is_simulated', true)
-            ->assertJsonPath('data.detail_simulasi.0.kode_indikator', 'E.1.1')
+            ->assertJsonPath('data.detail_simulasi.0.kode_indikator', '6.2')
             ->assertJsonPath('data.detail_simulasi.0.skor_default', 3);
 
         // Skor 40.0 × (3/4) = 30.0

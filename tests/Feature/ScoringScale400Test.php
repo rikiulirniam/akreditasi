@@ -96,10 +96,25 @@ class ScoringScale400Test extends TestCase
             ['nama_subkriteria' => 'Subkriteria '.$kodeKriteria]
         );
 
+        $rulePetunjuk = [
+            '2.2.A' => 'rasio dosen tetap terhadap mahasiswa',
+            '3.2.A' => 'pembiayaan penelitian dan peta jalan',
+            '3.2.B' => 'pelibatan mahasiswa dalam penelitian',
+            '3.2.C' => 'publikasi ilmiah dan HKI',
+            '4.2.A' => 'pembiayaan PkM dan peta jalan PkM',
+            '4.2.B' => 'pelibatan mahasiswa dalam PkM',
+            '4.2.C' => 'luaran PkM',
+            '6.2' => 'kerjasama dengan DUDIKA',
+            'Suplemen 1' => 'mata kuliah inti komputasi',
+            'Suplemen 2' => 'mata kuliah domain TRK',
+            'Suplemen 3' => 'mata kuliah matematika',
+            'Suplemen 4' => 'proyek utama capstone',
+            'Suplemen 5' => 'produk infokom',
+        ];
         $attributes = [
             'id_subkriteria' => $subkriteria->id,
             'kode_indikator' => $kodeIndikator ?? $kodeButir,
-            'deskripsi_indikator' => 'Butir '.$kodeButir,
+            'deskripsi_indikator' => 'Butir '.$kodeButir.': '.($rulePetunjuk[$kodeButir] ?? 'penilaian kualitatif'),
             'bobot' => $bobot,
         ];
         if (Schema::hasColumn('indikator', 'kode_butir')) {

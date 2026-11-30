@@ -96,6 +96,132 @@ class ScoringCalculationService
     ];
 
     /**
+     * Katalog rule per indikator. Rule hanya dipilih bila kode butir DAN
+     * elemen/deskripsi/metadata cocok; tidak ada rule generik untuk semua butir.
+     *
+     * @var array<string, array<string, mixed>>
+     */
+    private const SCORING_RULE_CATALOG = [
+        '2.2.A' => [
+            'rule' => 'dosen',
+            'formula' => 'NA dosen = rata-rata skor(RMD, PDS3, PJLK); RMD 15-25 => 4; PDS3 minimal 50% => 4; PJLK minimal 50% => 4. Status homebase wajib eksplisit.',
+            'sumber_data' => ['Akademik (K1): /api/mahasiswa', 'Tridharma (K2): /api/dosen', 'Tridharma (K2): /api/v1/dosen/rasio'],
+            'field_input' => ['rasio.total_dtps', 'rasio.total_mahasiswa_k1', 'rasio.rasio_dosen_mahasiswa', 'dosen.pendidikan_terakhir', 'dosen.jabatan_akademik.nama_jabatan', 'dosen.sertifikasi_dosen'],
+            'threshold' => ['skor_rubrik_minimum_unggul' => 3.0, 'dth_minimum' => 5, 'rmd_ideal' => '15-25', 'pds3_minimum_persen' => 50, 'pjlk_minimum_persen' => 50],
+            'petunjuk' => ['sarana', 'dtpr', 'pembiayaan', 'penerimaan mahasiswa', 'rasio', 'dosen', 'homebase'],
+            'catatan' => 'Field status_homebase tidak tersedia pada /api/dosen live; jangan di-default true tanpa kebijakan.',
+        ],
+        '3.2.A' => [
+            'rule' => 'penelitian',
+            'formula' => 'skor = min(4, 2 + (total_kegiatan / max(1, DTPS)) + min(0.8, hibah_nasional * 0.1))',
+            'sumber_data' => ['Tridharma (K2): /api/kegiatan?id_jenis_kegiatan=1', 'Tridharma (K2): /api/jenis-kegiatan'],
+            'field_input' => ['kegiatan.id_jenis_kegiatan', 'kegiatan.judul_kegiatan', 'kegiatan.jenis_skim', 'kegiatan.pendanaan[]', 'kegiatan.tahun_kegiatan'],
+            'threshold' => ['skor_rubrik_minimum_unggul' => 3.0],
+            'petunjuk' => ['penelitian', 'pembiayaan penelitian', 'peta jalan', 'sarana dan prasarana penelitian', 'dtpr'],
+            'catatan' => 'Kesesuaian peta jalan penelitian tetap memerlukan bukti manual.',
+        ],
+        '3.2.B' => [
+            'rule' => 'penelitian_mahasiswa',
+            'formula' => 'Penelitian: persen_mahasiswa = mahasiswa_penelitian/total_kegiatan_penelitian*100; skor = persen >= 75 ? 4 : min(4, 1.5 + (persen/100)*3)',
+            'sumber_data' => ['Tridharma (K2): /api/kegiatan?id_jenis_kegiatan=1', 'Tridharma (K2): /api/kegiatan/{id}'],
+            'field_input' => ['kegiatan.id_jenis_kegiatan', 'kegiatan.anggota[].id_mahasiswa', 'kegiatan.anggota[].jenis_anggota', 'kegiatan.anggota[].peran'],
+            'threshold' => ['persentase_pelibatan_mahasiswa_unggul' => 75.0, 'skor_rubrik_minimum_unggul' => 3.0],
+            'petunjuk' => ['pelibatan mahasiswa', 'peta jalan penelitian', 'penelitian', 'mahasiswa'],
+            'catatan' => 'Pelibatan dihitung dari anggota[].id_mahasiswa pada kegiatan jenis 1.',
+        ],
+        '3.2.C' => [
+            'rule' => 'publikasi',
+            'formula' => 'poin = scopus*3 + sinta*1 + prosiding_ieee*1.5 + paten*3 + hak_cipta*1; skor = min(4, 1.5 + min(2.5, (poin/max(1, DTPS))*0.35))',
+            'sumber_data' => ['Tridharma (K2): /api/luaran', 'Tridharma (K2): /api/v1/dosen/produktivitas'],
+            'field_input' => ['luaran.jenis_luaran.nama_jenis_luaran', 'luaran.jenis_luaran.indeks', 'luaran.indeksasi', 'hki.paten_terdaftar', 'hki.hak_cipta_program_komputer', 'produktivitas.total_dtps'],
+            'threshold' => ['skor_rubrik_minimum_unggul' => 3.0, 'skor_minimum_threshold_unggul' => 3.5],
+            'petunjuk' => ['publikasi', 'hki', 'hibah penelitian', 'kerjasama penelitian', 'luaran'],
+            'catatan' => 'Taksonomi eksplisit 15 jenis luaran; adopsi mitra tidak punya field eksplisit.',
+        ],
+        '4.2.A' => [
+            'rule' => 'pkm',
+            'formula' => 'skor = min(4, 2 + (total_kegiatan / max(1, DTPS))*1.2 + min(0.6, hibah_nasional*0.15))',
+            'sumber_data' => ['Tridharma (K2): /api/kegiatan?id_jenis_kegiatan=2', 'Tridharma (K2): /api/jenis-kegiatan'],
+            'field_input' => ['kegiatan.id_jenis_kegiatan', 'kegiatan.judul_kegiatan', 'kegiatan.jenis_skim', 'kegiatan.pendanaan[]', 'kegiatan.tahun_kegiatan'],
+            'threshold' => ['skor_rubrik_minimum_unggul' => 3.0],
+            'petunjuk' => ['pkm', 'pengabdian', 'peta jalan pkm', 'dtpr', 'pembiayaan pkm'],
+            'catatan' => 'id_jenis_kegiatan=2 terverifikasi sebagai PkM.',
+        ],
+        '4.2.B' => [
+            'rule' => 'pkm_mahasiswa',
+            'formula' => 'PkM: persen_mahasiswa = mahasiswa_pkm/total_kegiatan_pkm*100; skor = persen >= 75 ? 4 : min(4, 1.5 + (persen/100)*3)',
+            'sumber_data' => ['Tridharma (K2): /api/kegiatan?id_jenis_kegiatan=2', 'Tridharma (K2): /api/kegiatan/{id}'],
+            'field_input' => ['kegiatan.id_jenis_kegiatan', 'kegiatan.anggota[].id_mahasiswa', 'kegiatan.anggota[].jenis_anggota', 'kegiatan.anggota[].peran'],
+            'threshold' => ['persentase_pelibatan_mahasiswa_unggul' => 75.0, 'skor_rubrik_minimum_unggul' => 3.0],
+            'petunjuk' => ['pelibatan mahasiswa', 'peta jalan pkm', 'pkm', 'mahasiswa'],
+            'catatan' => 'Pelibatan dihitung dari anggota[].id_mahasiswa pada kegiatan jenis 2.',
+        ],
+        '4.2.C' => [
+            'rule' => 'luaran_pkm',
+            'formula' => 'skor = min(4, 2 + min(2, (hak_cipta + hibah_pkm_nasional)*0.08)); adopsi/pemanfaatan mitra wajib dibuktikan manual',
+            'sumber_data' => ['Tridharma (K2): /api/luaran'],
+            'field_input' => ['luaran.jenis_luaran.nama_jenis_luaran', 'luaran.nomor_sertifikat_hki', 'luaran.nama_produk', 'luaran.jenis_produk', 'hki.hak_cipta_program_komputer'],
+            'threshold' => ['skor_rubrik_minimum_unggul' => 3.0],
+            'petunjuk' => ['hibah pkm', 'diseminasi', 'hki', 'luaran', 'pemanfaatan', 'adopsi'],
+            'catatan' => 'Flag adopsi mitra tidak tersedia; nilai akhir tetap memerlukan verifikasi manual.',
+        ],
+        '6.2' => [
+            'rule' => 'kerjasama',
+            'formula' => 'skor = kerjasama_aktif >= 10 ? 4 : min(4, 1.5 + (kerjasama_aktif * 0.25))',
+            'sumber_data' => ['Tridharma (K2): /api/kerja-sama', 'Tridharma (K2): /api/v1/kerjasama/aktif'],
+            'field_input' => ['kerja_sama.mitra.nama_mitra', 'kerja_sama.jenis_kerja_sama.nama_jenis_kerjasama', 'kerja_sama.status', 'kerja_sama.tanggal_mulai', 'kerja_sama.tanggal_selesai', 'kerjasama_aktif.total_aktif'],
+            'threshold' => ['mitra_aktif_skor_maksimal' => 10, 'skor_rubrik_minimum_unggul' => 3.0],
+            'petunjuk' => ['dukika', 'kerjasama', 'diferensiasi', 'ciri khas', 'pengakuan', 'apresiasi'],
+            'catatan' => '/api/aktivitas-kerja-sama live tetapi kosong; belum dipakai sebagai angka final.',
+        ],
+        'Suplemen 1' => [
+            'rule' => 'suplemen_1',
+            'formula' => 'skor = min(4, (mk_inti_komputasi / 5) * 4)',
+            'sumber_data' => ['Akademik (K1): /api/mata-kuliah'],
+            'field_input' => ['mata_kuliah.kode_mata_kuliah', 'mata_kuliah.nama_mata_kuliah', 'mata_kuliah.sks_teori', 'mata_kuliah.sks_praktik'],
+            'threshold' => ['target_mata_kuliah' => 5, 'skor_rubrik_minimum_unggul' => 3.0],
+            'petunjuk' => ['inti komputasi', 'computing core', 'algoritma', 'sistem operasi', 'basis data', 'arsitektur'],
+            'catatan' => 'Klasifikasi masih berbasis regex nama mata kuliah; bukan field kategori resmi.',
+        ],
+        'Suplemen 2' => [
+            'rule' => 'suplemen_2',
+            'formula' => 'skor = min(4, (mk_domain_trk / 3) * 4)',
+            'sumber_data' => ['Akademik (K1): /api/mata-kuliah'],
+            'field_input' => ['mata_kuliah.kode_mata_kuliah', 'mata_kuliah.nama_mata_kuliah', 'mata_kuliah.sks_teori', 'mata_kuliah.sks_praktik'],
+            'threshold' => ['target_mata_kuliah' => 3, 'skor_rubrik_minimum_unggul' => 3.0],
+            'petunjuk' => ['domain', 'trk', 'embedded', 'iot', 'network security', 'sensor', 'robotik', 'cloud'],
+            'catatan' => 'Klasifikasi domain TRK masih berbasis regex nama mata kuliah.',
+        ],
+        'Suplemen 3' => [
+            'rule' => 'suplemen_3',
+            'formula' => 'skor = min(4, (mk_matematika / 2) * 4)',
+            'sumber_data' => ['Akademik (K1): /api/mata-kuliah'],
+            'field_input' => ['mata_kuliah.kode_mata_kuliah', 'mata_kuliah.nama_mata_kuliah', 'mata_kuliah.sks_teori', 'mata_kuliah.sks_praktik'],
+            'threshold' => ['target_mata_kuliah' => 2, 'skor_rubrik_minimum_unggul' => 3.0],
+            'petunjuk' => ['matematika', 'analisis kuantitatif', 'diskrit', 'kalkulus', 'probabilitas', 'statistik'],
+            'catatan' => 'Klasifikasi matematika masih berbasis regex nama mata kuliah.',
+        ],
+        'Suplemen 4' => [
+            'rule' => 'suplemen_4',
+            'formula' => 'skor = min(4, (mk_capstone / 1) * 4)',
+            'sumber_data' => ['Akademik (K1): /api/mata-kuliah'],
+            'field_input' => ['mata_kuliah.kode_mata_kuliah', 'mata_kuliah.nama_mata_kuliah', 'mata_kuliah.sks_teori', 'mata_kuliah.sks_praktik'],
+            'threshold' => ['target_mata_kuliah' => 1, 'skor_rubrik_minimum_unggul' => 3.0],
+            'petunjuk' => ['capstone', 'proyek utama', 'tugas akhir', 'proyek integratif', 'proyek terapan'],
+            'catatan' => 'Deteksi capstone masih berbasis regex nama mata kuliah; belum ada flag resmi.',
+        ],
+        'Suplemen 5' => [
+            'rule' => 'suplemen_5',
+            'formula' => 'skor = min(4, (hki/produk / 1) * 4); adopsi industri/masyarakat wajib dibuktikan manual',
+            'sumber_data' => ['Tridharma (K2): /api/luaran'],
+            'field_input' => ['luaran.jenis_luaran.nama_jenis_luaran', 'luaran.nomor_sertifikat_hki', 'luaran.nama_produk', 'luaran.jenis_produk', 'luaran.tingkat_kesiapanterapan'],
+            'threshold' => ['target_luaran' => 1, 'skor_rubrik_minimum_unggul' => 3.0],
+            'petunjuk' => ['produk infokom', 'industri', 'masyarakat', 'hki', 'luaran', 'adopsi', 'diterapkan'],
+            'catatan' => 'Luaran terdeteksi, tetapi status digunakan/diadopsi tidak punya field eksplisit.',
+        ],
+    ];
+
+    /**
      * Taksonomi eksplisit 15 jenis luaran terverifikasi pada API Tridharma.
      *
      * @var array<string, string>
@@ -229,6 +355,7 @@ class ScoringCalculationService
 
                 $kodeIndikator = (string) $ind->kode_indikator;
                 $isSimulatable = $this->isSimulatableIndikator($ind);
+                $perhitungan = $this->calculationFor($ind);
                 $indIsSimulated = false;
 
                 $assessment = $assessments->get($ind->id);
@@ -342,6 +469,7 @@ class ScoringCalculationService
                     'skor_terbobot' => $skorTerbobot,
                     'status' => $status,
                     'is_simulated' => $indIsSimulated,
+                    'perhitungan' => $perhitungan,
                     'catatan_reviewer' => $assessment?->catatan_reviewer,
                     'tanggapan_kaprodi' => $assessment?->tanggapan_kaprodi,
                     'tanggal_penilaian' => $assessment?->tanggal_penilaian?->toISOString(),
@@ -507,6 +635,159 @@ class ScoringCalculationService
     }
 
     /**
+     * Kontrak perhitungan untuk satu indikator.
+     *
+     * Rule hanya dipakai bila kode butir dikenal DAN deskriptor/metadata cocok.
+     * Indikator tanpa rule eksplisit dikembalikan sebagai manual, tanpa angka simulasi.
+     *
+     * @return array<string, mixed>
+     */
+    public function calculationFor(Indikator $indikator): array
+    {
+        $kodeRule = $this->ruleCodeFor($indikator);
+        $sumberKode = trim((string) ($indikator->kode_butir ?? '')) !== ''
+            ? 'kode_butir'
+            : 'kode_indikator_fallback';
+        $fieldInput = array_values(array_filter(
+            array_map('strval', (array) data_get($indikator->transformasi ?? [], 'field_api', [])),
+            static fn (string $field): bool => $field !== '',
+        ));
+
+        $manual = [
+            'mode' => 'manual',
+            'kategori' => 'manual',
+            'status' => 'manual',
+            'rule' => null,
+            'kode_rule' => $kodeRule,
+            'kode_butir' => $this->indikatorKodeButir($indikator),
+            'sumber_kode' => $sumberKode,
+            'elemen_penilaian' => $indikator->elemen_penilaian ?? $indikator->deskripsi_indikator,
+            'formula' => null,
+            'sumber_data' => array_values((array) ($indikator->sumber_data ?? [])),
+            'field_input' => $fieldInput,
+            'threshold' => null,
+            'alasan' => 'Tidak ada rule perhitungan otomatis untuk indikator ini; skor wajib dinilai manual.',
+            'catatan' => null,
+            'butuh_verifikasi_manual' => true,
+            'dapat_disimulasi' => false,
+        ];
+
+        if ($kodeRule === null || ! isset(self::SCORING_RULE_CATALOG[$kodeRule])) {
+            return $manual;
+        }
+
+        $rule = self::SCORING_RULE_CATALOG[$kodeRule];
+
+        if (! $this->ruleMatchesDescriptor($indikator, $rule)) {
+            return array_merge($manual, [
+                'status' => 'rule_tidak_cocok',
+                'alasan' => 'Kode butir '.$kodeRule.' dikenal, tetapi elemen/deskripsi indikator tidak sesuai rule tersebut; hindari simulasi generik.',
+                'catatan' => (string) ($rule['catatan'] ?? ''),
+            ]);
+        }
+
+        if (! $this->indikatorMengizinkanOtomasi($indikator)) {
+            return array_merge($manual, [
+                'status' => 'manual',
+                'alasan' => 'Indikator dengan kode '.$kodeRule.' ditandai manual pada metadata; rule otomatis tidak dipakai.',
+                'catatan' => (string) ($rule['catatan'] ?? ''),
+            ]);
+        }
+
+        return [
+            'mode' => 'auto',
+            'kategori' => 'otomatis',
+            'status' => 'tersedia',
+            'rule' => (string) $rule['rule'],
+            'kode_rule' => $kodeRule,
+            'kode_butir' => $this->indikatorKodeButir($indikator),
+            'sumber_kode' => $sumberKode,
+            'elemen_penilaian' => $indikator->elemen_penilaian ?? $indikator->deskripsi_indikator,
+            'formula' => (string) $rule['formula'],
+            'sumber_data' => array_values((array) $rule['sumber_data']),
+            'field_input' => array_values((array) $rule['field_input']),
+            'threshold' => (array) $rule['threshold'],
+            'alasan' => null,
+            'catatan' => (string) ($rule['catatan'] ?? ''),
+            'butuh_verifikasi_manual' => str_contains((string) ($rule['catatan'] ?? ''), 'manual'),
+            'dapat_disimulasi' => true,
+        ];
+    }
+
+    /**
+     * Kode rule resmi dari kode_butir, dengan fallback terbatas ke kode_indikator.
+     */
+    protected function ruleCodeFor(Indikator $indikator): ?string
+    {
+        $direct = $this->normalizeKodeButir($this->indikatorKodeButir($indikator));
+        if ($direct !== null) {
+            return $direct;
+        }
+
+        foreach (['kode_butir', 'kode_indikator'] as $field) {
+            $value = trim((string) ($indikator->{$field} ?? ''));
+            if ($value === '') {
+                continue;
+            }
+
+            if (preg_match('/(?:^|[\s\-_])((?:Suplemen\s*\d+)|\d+(?:\.\d+)*\.[a-z])\s*$/i', $value, $matches) === 1) {
+                return $this->normalizeKodeButir($matches[1]);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Cocokkan kode butir DAN deskriptor/metadata agar rule tidak dipakai silang.
+     *
+     * @param  array<string, mixed>  $rule
+     */
+    protected function ruleMatchesDescriptor(Indikator $indikator, array $rule): bool
+    {
+        $transformasi = $indikator->transformasi ?? [];
+        $fieldApi = data_get($transformasi, 'field_api', []);
+        $parts = [
+            (string) ($indikator->kode_butir ?? ''),
+            (string) ($indikator->kode_indikator ?? ''),
+            (string) ($indikator->elemen_penilaian ?? ''),
+            (string) ($indikator->deskripsi_indikator ?? ''),
+            (string) ($indikator->kategori_automasi ?? ''),
+            implode(' ', array_map('strval', (array) ($indikator->sumber_data ?? []))),
+            implode(' ', array_map('strval', (array) ($indikator->endpoint ?? []))),
+            implode(' ', array_map('strval', is_array($fieldApi) ? $fieldApi : [])),
+            (string) data_get($transformasi, 'keterangan', ''),
+        ];
+        $haystack = mb_strtolower(implode(' ', array_filter($parts)), 'UTF-8');
+
+        foreach ((array) ($rule['petunjuk'] ?? []) as $petunjuk) {
+            if (str_contains($haystack, mb_strtolower((string) $petunjuk, 'UTF-8'))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Metadata eksplisit manual selalu menang atas kategori generik.
+     */
+    protected function indikatorMengizinkanOtomasi(Indikator $indikator): bool
+    {
+        $mode = strtolower(trim((string) ($indikator->mode_skoring ?? '')));
+        if ($mode === 'manual') {
+            return false;
+        }
+
+        $kategori = strtoupper(str_replace(['_', '-'], ' ', trim((string) ($indikator->kategori_automasi ?? ''))));
+        if ($kategori !== '' && str_contains($kategori, 'MANUAL') && ! str_contains($kategori, 'SKOR OTOMATIS')) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
      * Memetakan nama jenis luaran ke kategori penilaian berdasarkan taksonomi eksplisit.
      */
     protected function normalisasiJenisLuaran(string $nama): ?string
@@ -537,19 +818,20 @@ class ScoringCalculationService
      */
     protected function isSimulatableIndikator(Indikator $indikator): bool
     {
-        $kategori = strtoupper(str_replace(['_', '-'], ' ', trim((string) ($indikator->kategori_automasi ?? ''))));
-
-        if ($kategori !== '') {
-            return str_contains($kategori, 'SKOR OTOMATIS') || str_contains($kategori, 'SIMULASI');
+        $kodeRule = $this->ruleCodeFor($indikator);
+        if ($kodeRule === null || ! array_key_exists($kodeRule, self::SCORING_RULE_CATALOG)) {
+            return false;
         }
 
-        if (strtolower(trim((string) ($indikator->mode_skoring ?? ''))) === 'auto') {
-            return true;
+        if (! $this->ruleMatchesDescriptor($indikator, self::SCORING_RULE_CATALOG[$kodeRule])) {
+            return false;
         }
 
-        $kodeButir = $this->normalizeKodeButir($this->indikatorKodeButir($indikator));
+        if (! $this->indikatorMengizinkanOtomasi($indikator)) {
+            return false;
+        }
 
-        return $kodeButir !== null && array_key_exists($kodeButir, self::AUTO_SCORING_RULES);
+        return true;
     }
 
     /**
@@ -577,7 +859,7 @@ class ScoringCalculationService
         return $query->get()
             ->filter(fn (Indikator $indikator): bool => $this->isSimulatableIndikator($indikator))
             ->sortBy(function (Indikator $indikator): int {
-                $kode = $this->normalizeKodeButir($this->indikatorKodeButir($indikator));
+                $kode = $this->ruleCodeFor($indikator);
 
                 return $kode !== null
                     ? (int) array_search($kode, array_keys(self::AUTO_SCORING_RULES), true)
@@ -879,7 +1161,7 @@ class ScoringCalculationService
         $rincian = [];
         foreach ($this->resolveAutoScoringIndikators($project) as $indikator) {
             $kodeButir = $this->indikatorKodeButir($indikator);
-            $kodeNormal = $this->normalizeKodeButir($kodeButir);
+            $kodeNormal = $this->ruleCodeFor($indikator);
             if ($kodeNormal === null || ! isset(self::AUTO_SCORING_RULES[$kodeNormal])) {
                 continue;
             }
@@ -888,6 +1170,7 @@ class ScoringCalculationService
             $nilai = $nilaiPerRule[$rule];
             $bobot = (float) $indikator->bobot;
             $kodeButirTersedia = trim((string) ($indikator->kode_butir ?? '')) !== '';
+            $perhitungan = $this->calculationFor($indikator);
 
             $rincian[] = [
                 'id_indikator' => (int) $indikator->id,
@@ -906,6 +1189,9 @@ class ScoringCalculationService
                 'butuh_verifikasi_manual' => (bool) ($nilai['butuh_verifikasi_manual'] ?? false),
                 'catatan' => $nilai['catatan'] ?? null,
                 'nilai_final' => false,
+                'field_input' => $perhitungan['field_input'],
+                'threshold' => $perhitungan['threshold'],
+                'perhitungan' => $perhitungan,
             ];
         }
 

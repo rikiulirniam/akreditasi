@@ -7,6 +7,8 @@ use App\Http\Requests\Akreditasi\StoreMappingTimRequest;
 use App\Http\Requests\Akreditasi\StoreProjectAkreditasiRequest;
 use App\Http\Requests\Akreditasi\UpdateProjectAkreditasiRequest;
 use App\Http\Requests\Akreditasi\UpdateProjectStatusRequest;
+use App\Models\Indikator;
+use App\Models\Instrumen;
 use App\Models\MappingTimAkreditasi;
 use App\Models\ProjectAkreditasi;
 use App\Services\Akreditasi\ScoringCalculationService;
@@ -18,6 +20,10 @@ use Illuminate\Support\Facades\DB;
 class ProjectAkreditasiController extends Controller
 {
     use ApiResponseTrait;
+
+    public function __construct(
+        protected ScoringCalculationService $scoringService,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -51,6 +57,86 @@ class ProjectAkreditasiController extends Controller
         }
 
         return $this->successResponse($project, 'Detail project akreditasi berhasil diambil');
+    }
+
+    /**
+     * Daftar indikator/butir milik instrumen project untuk halaman penilaian reviewer.
+     */
+    public function indicators(int $id): JsonResponse
+    {
+        $project = ProjectAkreditasi::find($id);
+        if ($project === null) {
+            return $this->errorResponse('Project akreditasi tidak ditemukan', null, 404);
+        }
+
+        $instrument = Instrumen::query()
+            ->where('id_versi_instrumen', $project->id_versi_instrumen)
+            ->where('id_jenjang', $project->id_jenjang)
+            ->where('id_jenis_instrumen', $project->id_jenis_instrumen)
+            ->first();
+
+        if ($instrument === null) {
+            return $this->successResponse([
+                'id_project' => $project->id,
+                'id_instrumen' => null,
+                'total' => 0,
+                'indikator' => [],
+            ], 'Daftar indikator project berhasil diambil');
+        }
+
+        $indikator = Indikator::query()
+            ->with([
+                'subkriteria:id,id_kriteria,kode_subkriteria,nama_subkriteria',
+                'subkriteria.kriteria:id,kode_kriteria,nama_kriteria',
+            ])
+            ->withCount('aspeks')
+            ->withCount('rubriks')
+            ->whereHas('subkriteria.kriteria', fn ($query) => $query->where('id_instrumen', $instrument->id))
+            ->orderBy('urutan_butir')
+            ->orderBy('kode_butir')
+            ->orderBy('kode_indikator')
+            ->get()
+            ->map(function (Indikator $item): array {
+                $subkriteria = $item->subkriteria;
+                $kriteria = $subkriteria?->kriteria;
+                $kode = (string) ($item->kode_butir ?? $item->kode_indikator ?? '');
+                $deskripsi = (string) ($item->elemen_penilaian ?? $item->deskripsi_indikator ?? '');
+                $perhitungan = $this->scoringService->calculationFor($item);
+
+                return [
+                    'id' => $item->id,
+                    'id_indikator' => $item->id,
+                    'kode_indikator' => $item->kode_indikator,
+                    'kode_butir' => $item->kode_butir,
+                    'deskripsi_indikator' => $item->deskripsi_indikator,
+                    'elemen_penilaian' => $item->elemen_penilaian,
+                    'label' => trim($kode.($deskripsi !== '' ? ' - '.$deskripsi : '')),
+                    'bobot' => (float) ($item->bobot ?? 0),
+                    'urutan_butir' => $item->urutan_butir,
+                    'kategori_automasi' => $item->kategori_automasi,
+                    'mode_skoring' => $item->mode_skoring,
+                    'syarat_unggul' => $item->syarat_unggul,
+                    'sumber_data' => $item->sumber_data ?? [],
+                    'endpoint' => $item->endpoint ?? [],
+                    'id_subkriteria' => $item->id_subkriteria,
+                    'kode_subkriteria' => $subkriteria?->kode_subkriteria,
+                    'nama_subkriteria' => $subkriteria?->nama_subkriteria,
+                    'id_kriteria' => $kriteria?->id,
+                    'kode_kriteria' => $kriteria?->kode_kriteria,
+                    'nama_kriteria' => $kriteria?->nama_kriteria,
+                    'jumlah_aspek' => (int) ($item->aspeks_count ?? 0),
+                    'jumlah_rubrik' => (int) ($item->rubriks_count ?? 0),
+                    'perhitungan' => $perhitungan,
+                ];
+            })
+            ->all();
+
+        return $this->successResponse([
+            'id_project' => $project->id,
+            'id_instrumen' => $instrument->id,
+            'total' => count($indikator),
+            'indikator' => $indikator,
+        ], 'Daftar indikator project berhasil diambil');
     }
 
     public function update(UpdateProjectAkreditasiRequest $request, int $id): JsonResponse

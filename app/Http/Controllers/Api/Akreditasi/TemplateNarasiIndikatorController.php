@@ -7,6 +7,7 @@ use App\Models\Indikator;
 use App\Models\Instrumen;
 use App\Models\ProjectAkreditasi;
 use App\Models\TemplateNarasiIndikator;
+use App\Services\Akreditasi\ScoringCalculationService;
 use App\Services\Narration\NarrationIndikatorService;
 use App\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
@@ -23,6 +24,7 @@ class TemplateNarasiIndikatorController extends Controller
 
     public function __construct(
         protected NarrationIndikatorService $narrationService,
+        protected ScoringCalculationService $scoringService,
     ) {}
 
     /**
@@ -31,7 +33,11 @@ class TemplateNarasiIndikatorController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = TemplateNarasiIndikator::query()
-            ->with('indikator:id,kode_indikator,kode_butir,deskripsi_indikator,bobot')
+            ->with([
+                'indikator:id,id_subkriteria,kode_indikator,kode_butir,deskripsi_indikator,elemen_penilaian,kategori_automasi,mode_skoring,sumber_data,endpoint,transformasi,bobot',
+                'indikator.subkriteria:id,kode_subkriteria,nama_subkriteria,id_kriteria',
+                'indikator.subkriteria.kriteria:id,kode_kriteria,nama_kriteria',
+            ])
             ->when($request->filled('id_indikator'), fn ($query) => $query->where('id_indikator', (int) $request->input('id_indikator')))
             ->when($request->filled('kategori_data'), fn ($query) => $query->where('kategori_data', $request->string('kategori_data')->toString()))
             ->when($request->has('is_active'), fn ($query) => $query->where('is_active', $request->boolean('is_active')))
@@ -94,7 +100,8 @@ class TemplateNarasiIndikatorController extends Controller
             'kode_butir' => (string) ($indikator->kode_butir ?? $indikator->kode_indikator ?? ''),
             'nama_indikator' => (string) ($indikator->deskripsi_indikator ?? ''),
             'kategori_data' => $kategoriData,
-            'template' => $template === null ? null : $this->formatTemplate($template),
+            'perhitungan' => $this->scoringService->calculationFor($indikator),
+            'template' => $template === null ? null : $this->formatTemplate($this->loadTemplateRelations($template)),
             'fallback' => $template === null,
             'alasan_fallback' => $template === null ? self::FALLBACK_MESSAGE : null,
             'status_kalimat' => $template === null ? 'tidak_tersedia' : 'tersedia',
@@ -103,7 +110,11 @@ class TemplateNarasiIndikatorController extends Controller
 
     public function show(int $id): JsonResponse
     {
-        $template = TemplateNarasiIndikator::with('indikator:id,kode_indikator,kode_butir,deskripsi_indikator,bobot')->find($id);
+        $template = TemplateNarasiIndikator::with([
+            'indikator:id,id_subkriteria,kode_indikator,kode_butir,deskripsi_indikator,elemen_penilaian,kategori_automasi,mode_skoring,sumber_data,endpoint,transformasi,bobot',
+            'indikator.subkriteria:id,kode_subkriteria,nama_subkriteria,id_kriteria',
+            'indikator.subkriteria.kriteria:id,kode_kriteria,nama_kriteria',
+        ])->find($id);
         if ($template === null) {
             return $this->errorResponse('Template narasi indikator tidak ditemukan', null, 404);
         }
@@ -116,7 +127,7 @@ class TemplateNarasiIndikatorController extends Controller
         $validated = $this->validatePayload($request);
         $template = TemplateNarasiIndikator::create($validated);
 
-        return $this->successResponse($this->formatTemplate($template->load('indikator')), 'Template narasi indikator berhasil dibuat', 201);
+        return $this->successResponse($this->formatTemplate($this->loadTemplateRelations($template)), 'Template narasi indikator berhasil dibuat', 201);
     }
 
     public function update(Request $request, int $id): JsonResponse
@@ -128,7 +139,7 @@ class TemplateNarasiIndikatorController extends Controller
 
         $template->update($this->validatePayload($request, true));
 
-        return $this->successResponse($this->formatTemplate($template->fresh()->load('indikator')), 'Template narasi indikator berhasil diperbarui');
+        return $this->successResponse($this->formatTemplate($this->loadTemplateRelations($template->fresh())), 'Template narasi indikator berhasil diperbarui');
     }
 
     public function destroy(int $id): JsonResponse
@@ -142,12 +153,23 @@ class TemplateNarasiIndikatorController extends Controller
         return $this->successResponse(null, 'Template narasi indikator berhasil dihapus');
     }
 
+    private function loadTemplateRelations(TemplateNarasiIndikator $template): TemplateNarasiIndikator
+    {
+        return $template->load([
+            'indikator:id,id_subkriteria,kode_indikator,kode_butir,deskripsi_indikator,elemen_penilaian,kategori_automasi,mode_skoring,sumber_data,endpoint,transformasi,bobot',
+            'indikator.subkriteria:id,kode_subkriteria,nama_subkriteria,id_kriteria',
+            'indikator.subkriteria.kriteria:id,kode_kriteria,nama_kriteria',
+        ]);
+    }
+
     /**
      * @return array<string, mixed>
      */
     private function formatTemplate(TemplateNarasiIndikator $template): array
     {
         $indikator = $template->relationLoaded('indikator') ? $template->indikator : null;
+        $subkriteria = $indikator?->relationLoaded('subkriteria') ? $indikator->subkriteria : null;
+        $kriteria = $subkriteria?->relationLoaded('kriteria') ? $subkriteria->kriteria : null;
 
         return [
             'id' => $template->id,
@@ -168,7 +190,12 @@ class TemplateNarasiIndikatorController extends Controller
                 'kode_indikator' => $indikator->kode_indikator,
                 'kode_butir' => $indikator->kode_butir,
                 'deskripsi_indikator' => $indikator->deskripsi_indikator,
+                'nama_subkriteria' => $subkriteria?->nama_subkriteria,
+                'kode_subkriteria' => $subkriteria?->kode_subkriteria,
+                'nama_kriteria' => $kriteria?->nama_kriteria,
+                'kode_kriteria' => $kriteria?->kode_kriteria,
                 'bobot' => $indikator->bobot,
+                'perhitungan' => $this->scoringService->calculationFor($indikator),
             ],
         ];
     }
