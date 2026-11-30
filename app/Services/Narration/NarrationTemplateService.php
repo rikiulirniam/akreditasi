@@ -330,7 +330,7 @@ class NarrationTemplateService
             return $templateRecord->template_tersedia;
         }
 
-        return 'Template untuk subkriteria {nama_subkriteria} belum dikonfigurasi. Lengkapi template dan verifikasi sumber datanya sebelum menggunakan angka.';
+        return 'Data dukung untuk subkriteria {nama_subkriteria} belum tersedia dari API; narasi PIC dapat diisi manual.';
     }
 
     /**

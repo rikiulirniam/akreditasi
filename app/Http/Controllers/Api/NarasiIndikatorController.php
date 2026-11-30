@@ -85,7 +85,7 @@ class NarasiIndikatorController extends Controller
             ],
             'template_fallback' => $template === null,
             'alasan_fallback' => $template === null
-                ? 'Template narasi untuk indikator ini belum tersedia. Narasi PIC dapat diisi manual.'
+                ? 'Data untuk indikator ini belum tersedia dari API; narasi PIC dapat diisi manual.'
                 : null,
             'kalimat_otomatis' => $kalimatOtomatis,
             'aspek' => $evaluasi['detail'],

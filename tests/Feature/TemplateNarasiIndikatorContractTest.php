@@ -187,7 +187,8 @@ class TemplateNarasiIndikatorContractTest extends TestCase
             ->assertJsonPath('data.can_edit.narasi_pic', true)
             ->assertJsonPath('data.status_kalimat', 'belum_dibuat');
 
-        $this->assertStringContainsString('belum dikonfigurasi', strtolower((string) $narasiResponse->json('data.kalimat_otomatis')));
+        $this->assertStringNotContainsString('belum dikonfigurasi', strtolower((string) $narasiResponse->json('data.kalimat_otomatis')));
+        $this->assertStringContainsString('belum tersedia dari api', strtolower((string) $narasiResponse->json('data.kalimat_otomatis')));
     }
 
     /**

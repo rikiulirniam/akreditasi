@@ -152,7 +152,7 @@ class NarrationIndikatorService
         if ($template === null) {
             $fallback = $tidakTersediaText !== ''
                 ? $tidakTersediaText
-                : 'Template narasi untuk butir '.(string) ($indikator->kode_butir ?? $indikator->kode_indikator ?? '').' belum dikonfigurasi.';
+                : 'Data butir '.(string) ($indikator->kode_butir ?? $indikator->kode_indikator ?? '').' belum tersedia dari API; narasi PIC dapat diisi manual.';
 
             return [
                 'kalimat_otomatis' => $this->fillTemplate($fallback, $context),

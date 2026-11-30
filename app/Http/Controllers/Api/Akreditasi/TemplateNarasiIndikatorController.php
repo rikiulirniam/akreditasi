@@ -20,7 +20,7 @@ class TemplateNarasiIndikatorController extends Controller
 {
     use ApiResponseTrait;
 
-    private const FALLBACK_MESSAGE = 'Template narasi untuk indikator ini belum tersedia. Narasi PIC dapat diisi manual.';
+    private const FALLBACK_MESSAGE = 'Data untuk indikator ini belum tersedia dari API; narasi PIC dapat diisi manual.';
 
     public function __construct(
         protected NarrationIndikatorService $narrationService,

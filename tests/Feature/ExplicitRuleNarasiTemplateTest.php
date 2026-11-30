@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Indikator;
 use App\Models\Instrumen;
+use App\Models\NarasiIndikator;
 use App\Models\ProjectAkreditasi;
 use App\Models\TemplateNarasiIndikator;
 use App\Services\JwtService;
@@ -150,6 +151,85 @@ class ExplicitRuleNarasiTemplateTest extends TestCase
             'kategori_data' => 'pkm',
             'is_active' => true,
         ]);
+    }
+
+    public function test_migrasi_backfill_membuat_template_aktif_untuk_semua_butir(): void
+    {
+        $this->seed(SarjanaLamInfokomSeeder::class);
+        TemplateNarasiIndikator::query()->delete();
+
+        $migration = require database_path('migrations/2026_11_30_000003_backfill_template_narasi_indikator_for_all_indicators.php');
+        $migration->up();
+        $migration->up();
+        $migration->down();
+
+        $this->assertSame(82, Indikator::query()->count());
+        $this->assertSame(82, TemplateNarasiIndikator::query()->active()->count());
+
+        foreach (Indikator::query()->get() as $indikator) {
+            $template = TemplateNarasiIndikator::query()
+                ->active()
+                ->where('id_indikator', $indikator->id)
+                ->firstOrFail();
+
+            $this->assertNotEmpty(
+                (string) $template->template_kalimat_otomatis,
+                (string) ($indikator->kode_butir ?? $indikator->kode_indikator).' harus punya template',
+            );
+            $this->assertStringNotContainsString(
+                'belum dikonfigurasi',
+                strtolower((string) $template->template_kalimat_otomatis),
+            );
+        }
+    }
+
+    public function test_migrasi_regenerate_kalimat_lama_yang_masih_belum_dikonfigurasi(): void
+    {
+        $this->seed(SarjanaLamInfokomSeeder::class);
+
+        $indikator = Indikator::query()->where('kode_butir', '2.2.A')->firstOrFail();
+        $instrumen = Instrumen::query()->firstOrFail();
+        $project = ProjectAkreditasi::create([
+            'id_prodi' => 101,
+            'id_versi_instrumen' => $instrumen->id_versi_instrumen,
+            'id_jenjang' => $instrumen->id_jenjang,
+            'id_jenis_instrumen' => $instrumen->id_jenis_instrumen,
+            'nama_project' => 'Akreditasi Sarjana 2026',
+            'tahun_target_submit' => 2026,
+            'status_project' => 'Draft',
+        ]);
+
+        $narasi = NarasiIndikator::create([
+            'id_project' => $project->id,
+            'id_indikator' => $indikator->id,
+            'kalimat_otomatis' => 'Template narasi untuk butir 2.2.A belum dikonfigurasi.',
+            'narasi_pic' => 'Narasi PIC yang sudah dibuat dosen.',
+            'data_snapshot' => [
+                'data' => [
+                    'jumlah_dosen_homebase' => 3,
+                    'jumlah_mahasiswa' => 120,
+                    'rasio_format' => '40',
+                ],
+                'sources' => [],
+                'available' => true,
+                'is_simulation' => false,
+            ],
+            'source_fingerprint' => 'sha256:lama',
+            'generated_at' => now()->subDay(),
+            'status_kalimat' => 'tidak_tersedia',
+        ]);
+
+        $migration = require database_path('migrations/2026_11_30_000003_backfill_template_narasi_indikator_for_all_indicators.php');
+        $migration->up();
+
+        $narasi->refresh();
+        $kalimat = (string) $narasi->kalimat_otomatis;
+
+        $this->assertStringNotContainsString('belum dikonfigurasi', strtolower($kalimat));
+        $this->assertStringContainsString('3', $kalimat);
+        $this->assertStringContainsString('120', $kalimat);
+        $this->assertStringContainsString('40', $kalimat);
+        $this->assertSame('Narasi PIC yang sudah dibuat dosen.', $narasi->narasi_pic);
     }
 
     private function token(): string
