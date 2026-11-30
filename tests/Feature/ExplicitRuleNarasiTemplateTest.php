@@ -114,7 +114,10 @@ class ExplicitRuleNarasiTemplateTest extends TestCase
             ->assertJsonPath('data.status_kalimat', 'tidak_tersedia');
 
         $this->assertNotNull($response->json('data.template'));
-        $this->assertNull($response->json('data.alasan_fallback'));
+        $this->assertStringContainsString(
+            'belum tersedia',
+            strtolower((string) $response->json('data.alasan_fallback')),
+        );
         $this->assertStringNotContainsString(
             'belum dikonfigurasi',
             strtolower((string) $response->json('data.kalimat_otomatis')),

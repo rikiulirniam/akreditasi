@@ -874,6 +874,47 @@ class AutoEvidenceAttachService
     }
 
     /**
+     * Hitung ulang flag ketersediaan snapshot lama memakai metadata butir yang sudah
+     * diperbaiki. Angka di `data` tidak disentuh dan tidak ada API yang dipanggil:
+     * hanya sumber wajib yang disesuaikan dengan field_api/endpoint butir.
+     *
+     * @param  array<string, mixed>  $snapshot
+     * @return array<string, mixed>
+     */
+    public function reevaluateSnapshotAvailability(Indikator $indikator, array $snapshot): array
+    {
+        $sources = (array) data_get($snapshot, 'sources', []);
+        if ($sources === []) {
+            return $snapshot;
+        }
+
+        $required = $this->requiredSources($indikator, $sources);
+        $available = $required !== [] && collect($required)->every(
+            fn (array $source): bool => (bool) ($source['available'] ?? false),
+        );
+        $isSimulation = collect($required)->contains(
+            fn (array $source): bool => (bool) ($source['is_simulation'] ?? false),
+        );
+
+        $catatan = [];
+        foreach ($required as $nama => $source) {
+            if (! (bool) ($source['available'] ?? false)) {
+                $catatan[] = 'Sumber '.$nama.' belum tersedia.';
+            }
+            if ((bool) ($source['is_simulation'] ?? false)) {
+                $catatan[] = 'Sumber '.$nama.' memakai data simulasi/fallback.';
+            }
+        }
+
+        $snapshot['required_sources'] = array_keys($required);
+        $snapshot['available'] = $available;
+        $snapshot['is_simulation'] = $isSimulation;
+        $snapshot['catatan'] = $catatan;
+
+        return $snapshot;
+    }
+
+    /**
      * @return array<int, string>
      */
     private function declaredSourceTokens(mixed $declared): array

@@ -60,6 +60,22 @@ class NarasiIndikatorController extends Controller
             $statusKalimat = $rendered['status_kalimat'];
         }
 
+        $alasanFallback = null;
+        if ($template === null) {
+            $alasanFallback = 'Data untuk indikator ini belum tersedia dari API; narasi PIC dapat diisi manual.';
+        } elseif ($statusKalimat === 'tidak_tersedia') {
+            $catatan = array_values(array_filter(
+                (array) data_get($snapshot, 'catatan', []),
+                static fn ($item): bool => is_string($item) && trim($item) !== '',
+            ));
+            $alasanFallback = $catatan !== []
+                ? implode(' ', $catatan)
+                : (string) ($template->template_tidak_tersedia ?? '');
+            if ($alasanFallback === '') {
+                $alasanFallback = 'Data butir '.(string) ($indikator->kode_butir ?? $indikator->kode_indikator ?? '').' belum tersedia dari API.';
+            }
+        }
+
         $evidencePayload = $this->evidencePayload($project->id, $indikator->id);
         $linkEvidencePic = $evidencePayload['pic'][0]['link_evidence'] ?? null;
         $hasBukti = $evidencePayload['api'] !== [] || $evidencePayload['pic'] !== [] || filled($linkEvidencePic);
@@ -84,9 +100,7 @@ class NarasiIndikatorController extends Controller
                 'is_active' => $template->is_active,
             ],
             'template_fallback' => $template === null,
-            'alasan_fallback' => $template === null
-                ? 'Data untuk indikator ini belum tersedia dari API; narasi PIC dapat diisi manual.'
-                : null,
+            'alasan_fallback' => $alasanFallback,
             'kalimat_otomatis' => $kalimatOtomatis,
             'aspek' => $evaluasi['detail'],
             'syarat_unggul' => $evaluasi['syarat_unggul_teks'],

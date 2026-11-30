@@ -132,6 +132,15 @@ class TwoDotTwoAAvailabilityTest extends TestCase
         $this->assertStringContainsString('40', (string) $narasi->kalimat_otomatis);
         $this->assertSame('Narasi PIC yang sudah dibuat dosen.', $narasi->narasi_pic);
         $this->assertTrue($narasi->generated_at->greaterThan(now()->subMinutes(5)));
+
+        $templateResponse = $this->withToken($this->token)
+            ->getJson('/api/v1/projects/'.$this->project->id.'/indicators/'.$this->indikator->id.'/narasi-template')
+            ->assertOk()
+            ->assertJsonPath('data.status_kalimat', 'otomatis');
+
+        $this->assertStringContainsString('3', (string) $templateResponse->json('data.kalimat_otomatis'));
+        $this->assertStringContainsString('120', (string) $templateResponse->json('data.kalimat_otomatis'));
+        $this->assertStringContainsString('40', (string) $templateResponse->json('data.kalimat_otomatis'));
     }
 
     public function test_endpoint_mengirim_teks_status_dan_skor_aspek(): void
