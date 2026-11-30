@@ -526,7 +526,8 @@ class DashboardProgressController extends Controller
     }
 
     /**
-     * Refresh snapshot API dengan audit, tanpa mengubah narasi PIC maupun kalimat otomatis.
+     * Refresh snapshot API dengan audit. Narasi PIC tidak disentuh; kalimat otomatis
+     * hanya diregenerasi bila sebelumnya tidak tersedia dan data API nyata tersedia.
      */
     public function refreshAutoEvidence(Request $request, int $id): JsonResponse
     {

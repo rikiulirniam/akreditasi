@@ -64,6 +64,9 @@ class AutoEvidenceAttachService
         'mahasiswa' => 'mahasiswa',
         'prodi' => 'prodi',
         'akademik' => 'prodi',
+        'k1' => 'akademik',
+        'tridharma' => 'tridharma',
+        'k2' => 'tridharma',
         'kurikulum' => 'kurikulum',
         'mata-kuliah' => 'kurikulum',
         'mata_kuliah' => 'kurikulum',
@@ -76,6 +79,17 @@ class AutoEvidenceAttachService
         'hki' => 'hki',
         'kerjasama' => 'kerjasama',
         'kerja-sama' => 'kerjasama',
+    ];
+
+    /**
+     * Label penyedia (K1/K2) bukan sumber data. Sumber yang benar-benar dipakai
+     * butir ditentukan dari field_api/endpoint, lalu dibatasi ke penyedia ini.
+     *
+     * @var array<string, array<int, string>>
+     */
+    private const PROVIDER_SOURCES = [
+        'tridharma' => ['dosen', 'penelitian', 'pkm', 'publikasi', 'hki', 'kerjasama'],
+        'akademik' => ['prodi', 'mahasiswa', 'kurikulum'],
     ];
 
     public function __construct(
@@ -225,7 +239,9 @@ class AutoEvidenceAttachService
     }
 
     /**
-     * Refresh snapshot API tanpa menyentuh kalimat otomatis maupun narasi PIC.
+     * Refresh snapshot API dengan audit. Kalimat otomatis yang masih fallback
+     * diregenerasi bila snapshot baru berasal dari data API nyata. Narasi PIC
+     * tidak pernah disentuh.
      *
      * @return array<string, mixed>
      */
@@ -249,15 +265,22 @@ class AutoEvidenceAttachService
         $refreshed = [];
         $skipped = [];
         $errors = [];
+        $narasiDiregenerasi = [];
 
         foreach ($indikators as $indikator) {
+            $kategori = strtolower((string) ($indikator->kategori_automasi ?? ''));
+            $isManual = str_contains($kategori, 'manual') && ! str_contains($kategori, 'otomatis');
+            $narasi = NarasiIndikator::query()
+                ->where('id_project', $project->id)
+                ->where('id_indikator', $indikator->id)
+                ->first();
             $evidence = ProjectIndicatorEvidence::query()
                 ->auto()
                 ->where('id_project', $project->id)
                 ->where('id_indikator', $indikator->id)
                 ->first();
 
-            if ($evidence === null) {
+            if ($isManual || ($evidence === null && $narasi === null)) {
                 $skipped[] = $indikator->id;
 
                 continue;
@@ -265,16 +288,68 @@ class AutoEvidenceAttachService
 
             try {
                 $snapshot = $this->buildSnapshot($project, $indikator, $token);
-                $evidence->update([
-                    'api_snapshot' => $snapshot,
-                    'response_digest' => $this->digest($snapshot),
-                    'refreshed_at' => now(),
-                    'endpoint' => $snapshot['endpoints'] ?? [],
-                    'request_params' => $snapshot['request_params'] ?? [],
-                ]);
+                $snapshotAvailable = (bool) data_get($snapshot, 'available', false)
+                    && ! (bool) data_get($snapshot, 'is_simulation', false);
 
-                // Audit tertulis di log; narasi (kalimat otomatis dan narasi PIC) tidak disentuh.
-                $catatan = 'Refresh snapshot evidence oleh '.($this->actorName() !== '' ? $this->actorName() : 'sistem').' pada '.now()->toISOString().'. Kalimat otomatis dan narasi PIC tidak diubah.';
+                if ($evidence === null) {
+                    if (! $snapshotAvailable) {
+                        $error = self::MARKER_TEMPLATE_TIDAK_TERSEDIA.': Sumber API tidak tersedia atau memakai simulasi; evidence otomatis tidak dibuat.';
+                        $this->logAttempt($project, $indikator, AutoAttachLog::STATUS_GAGAL, $error, $snapshot, $alasan);
+                        $errors[] = [
+                            'id_indikator' => $indikator->id,
+                            'error' => $error,
+                        ];
+
+                        continue;
+                    }
+
+                    $template = $this->resolveTemplate(
+                        $indikator,
+                        TemplateNarasiIndikator::query()->active()->where('id_indikator', $indikator->id)->get(),
+                        $kategori,
+                    );
+                    $evidence = $this->attachEvidence($project, $indikator, $snapshot, $template);
+                } else {
+                    $evidence->update([
+                        'api_snapshot' => $snapshot,
+                        'response_digest' => $this->digest($snapshot),
+                        'refreshed_at' => now(),
+                        'endpoint' => $snapshot['endpoints'] ?? [],
+                        'request_params' => $snapshot['request_params'] ?? [],
+                    ]);
+                }
+
+                $kalimatDiubah = false;
+                if ($narasi !== null && $this->shouldRegenerateKalimat($narasi, $snapshot)) {
+                    $template = $this->resolveTemplate(
+                        $indikator,
+                        TemplateNarasiIndikator::query()->active()->where('id_indikator', $indikator->id)->get(),
+                        $kategori,
+                    );
+                    $evaluasi = $this->narrationService->evaluate($indikator, $snapshot, $indikator->aspeks);
+                    $kalimat = $this->narrationService->renderKalimat(
+                        $indikator,
+                        $template,
+                        $snapshot,
+                        $evaluasi,
+                        $this->narrationService->kategoriDataFor($indikator, $kategori),
+                    );
+                    $attributes = $this->narrationService->buildNarasiAttributes($project, $indikator, $snapshot, $kalimat);
+                    $narasi->update([
+                        'kalimat_otomatis' => $attributes['kalimat_otomatis'],
+                        'status_kalimat' => $attributes['status_kalimat'],
+                        'data_snapshot' => $attributes['data_snapshot'],
+                        'source_fingerprint' => $attributes['source_fingerprint'],
+                        'generated_at' => $attributes['generated_at'],
+                    ]);
+                    $narasiDiregenerasi[] = $indikator->id;
+                    $kalimatDiubah = true;
+                }
+
+                $catatan = 'Refresh snapshot evidence oleh '.($this->actorName() !== '' ? $this->actorName() : 'sistem').' pada '.now()->toISOString().'.';
+                $catatan .= $kalimatDiubah
+                    ? ' Kalimat otomatis diregenerasi dari data API nyata; narasi PIC tidak diubah.'
+                    : ' Kalimat otomatis dan narasi PIC tidak diubah.';
                 if ($alasan !== null) {
                     $catatan .= ' Alasan: '.$alasan.'.';
                 }
@@ -301,8 +376,31 @@ class AutoEvidenceAttachService
             'refreshed' => $refreshed,
             'skipped' => $skipped,
             'errors' => $errors,
-            'narasi_tidak_diubah' => true,
+            'narasi_tidak_diubah' => $narasiDiregenerasi === [],
+            'narasi_diregenerasi' => $narasiDiregenerasi,
         ];
+    }
+
+    /**
+     * Kalimat otomatis hanya diregenerasi saat sebelumnya fallback/tidak tersedia
+     * dan snapshot baru benar-benar berasal dari API nyata. Kalimat otomatis yang
+     * sudah valid tetap dibekukan.
+     */
+    private function shouldRegenerateKalimat(NarasiIndikator $narasi, array $snapshot): bool
+    {
+        if (! (bool) data_get($snapshot, 'available', false) || (bool) data_get($snapshot, 'is_simulation', false)) {
+            return false;
+        }
+
+        $kalimat = (string) $narasi->kalimat_otomatis;
+        if ((string) $narasi->status_kalimat === 'otomatis'
+            && $kalimat !== ''
+            && ! str_contains($kalimat, '{')
+            && ! str_contains($kalimat, '[belum tersedia]')) {
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -734,25 +832,174 @@ class AutoEvidenceAttachService
     }
 
     /**
+     * Sumber wajib untuk butir diambil dari sumber yang benar-benar dipakai
+     * field_api/endpoint. Label seperti "Tridharma (K2) & Akademik (K1)" hanya
+     * menunjukkan penyedia, bukan nama source key, sehingga tidak boleh
+     * jatuh ke semua sumber (dulu membuat 2.2.A ikut menunggu .../kegiatan).
+     *
      * @param  array<string, array<string, bool>>  $sources
      * @return array<string, array<string, bool>>
      */
     private function requiredSources(Indikator $indikator, array $sources): array
     {
-        $declared = $indikator->sumber_data ?? [];
-        if (is_string($declared)) {
-            $declared = preg_split('/[,;]+/', $declared) ?: [];
-        }
+        $fieldSources = $this->sourcesFromFieldApi($indikator, $sources);
         $keys = [];
-        foreach ((array) $declared as $item) {
-            $key = is_array($item) ? (string) ($item['kategori'] ?? $item['nama'] ?? '') : (string) $item;
-            $normalized = self::SOURCE_ALIASES[strtolower(trim($key))] ?? strtolower(trim($key));
+
+        foreach ($this->declaredSourceTokens($indikator->sumber_data ?? []) as $token) {
+            $normalized = self::SOURCE_ALIASES[$token] ?? $token;
+
+            if (isset(self::PROVIDER_SOURCES[$normalized])) {
+                foreach (self::PROVIDER_SOURCES[$normalized] as $sourceKey) {
+                    if (isset($fieldSources[$sourceKey])) {
+                        $keys[$sourceKey] = $sources[$sourceKey];
+                    }
+                }
+                if ($normalized === 'akademik' && ! isset($keys['prodi']) && isset($sources['prodi'])) {
+                    $keys['prodi'] = $sources['prodi'];
+                }
+
+                continue;
+            }
+
             if (isset($sources[$normalized])) {
                 $keys[$normalized] = $sources[$normalized];
             }
         }
 
+        if ($keys === []) {
+            $keys = $fieldSources;
+        }
+
         return $keys === [] ? $sources : $keys;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function declaredSourceTokens(mixed $declared): array
+    {
+        if (is_string($declared)) {
+            $declared = preg_split('/[,;]+/', $declared) ?: [];
+        }
+
+        $tokens = [];
+        foreach ((array) $declared as $item) {
+            $label = is_array($item) ? (string) ($item['kategori'] ?? $item['nama'] ?? '') : (string) $item;
+            $parts = preg_split('/\s*(?:&|\+|,|;|\bdan\b)\s*/iu', $label) ?: [$label];
+            foreach ($parts as $part) {
+                $base = strtolower(trim((string) (preg_replace('/\([^)]*\)/', '', $part) ?? '')));
+                if ($base !== '') {
+                    $tokens[] = $base;
+                }
+                // "Akademik (K1)" memberi dua token: sumber "akademik" dan penyedia "k1".
+                if (preg_match_all('/\(([^)]*)\)/', $part, $matches) > 0) {
+                    foreach ($matches[1] as $parenthesized) {
+                        $token = strtolower(trim((string) $parenthesized));
+                        if ($token !== '') {
+                            $tokens[] = $token;
+                        }
+                    }
+                }
+            }
+        }
+
+        return array_values(array_unique($tokens));
+    }
+
+    /**
+     * @param  array<string, array<string, bool>>  $sources
+     * @return array<string, array<string, bool>>
+     */
+    private function sourcesFromFieldApi(Indikator $indikator, array $sources): array
+    {
+        $fields = [];
+        $transformasi = $indikator->transformasi ?? [];
+        if (is_array($transformasi)) {
+            $fields = array_merge($fields, $this->flattenFieldTokens(
+                $transformasi['field_api'] ?? $transformasi['field_mapping'] ?? $transformasi['fields'] ?? []
+            ));
+        }
+        foreach ((array) ($indikator->endpoint ?? []) as $endpoint) {
+            if (is_string($endpoint)) {
+                $fields[] = $endpoint;
+            }
+        }
+        foreach (TemplateNarasiIndikator::query()
+            ->active()
+            ->where('id_indikator', $indikator->id)
+            ->pluck('field_mapping') as $mapping) {
+            $fields = array_merge($fields, $this->flattenFieldTokens($mapping));
+        }
+
+        $kategori = $this->narrationService->kategoriDataFor(
+            $indikator,
+            strtolower((string) ($indikator->kategori_automasi ?? '')),
+        );
+        $keys = [];
+
+        foreach ($fields as $field) {
+            $lower = strtolower($field);
+            $candidates = [];
+
+            if (str_contains($lower, 'dosen.') || str_contains($lower, '/dosen') || str_contains($lower, 'rasio.')) {
+                $candidates[] = 'dosen';
+            }
+            if (str_contains($lower, 'mahasiswa.') || str_contains($lower, '/mahasiswa')) {
+                $candidates[] = 'mahasiswa';
+            }
+            if (str_contains($lower, 'mata_kuliah.') || str_contains($lower, 'mata-kuliah')
+                || str_contains($lower, 'kelas.') || str_contains($lower, '/kelas')) {
+                $candidates[] = 'kurikulum';
+            }
+            if (str_contains($lower, 'kegiatan.') || str_contains($lower, '/kegiatan')) {
+                $candidates[] = $kategori === 'pkm' ? 'pkm' : 'penelitian';
+            }
+            if (str_contains($lower, 'luaran.') || str_contains($lower, '/luaran') || str_contains($lower, 'publikasi.')) {
+                $candidates[] = 'publikasi';
+            }
+            if (str_contains($lower, 'hki.') || str_contains($lower, 'hki_total')) {
+                $candidates[] = 'hki';
+            }
+            if (str_contains($lower, 'kerja_sama.') || str_contains($lower, 'kerjasama') || str_contains($lower, '/kerja-sama')) {
+                $candidates[] = 'kerjasama';
+            }
+            if (str_contains($lower, 'prodi.') || str_contains($lower, '/prodi')) {
+                $candidates[] = 'prodi';
+            }
+
+            foreach ($candidates as $key) {
+                if (isset($sources[$key])) {
+                    $keys[$key] = $sources[$key];
+                }
+            }
+        }
+
+        return $keys;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function flattenFieldTokens(mixed $raw): array
+    {
+        if (is_string($raw)) {
+            $raw = preg_split('/[;,\n]+/', $raw) ?: [];
+        }
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $tokens = [];
+        foreach ($raw as $key => $value) {
+            if (is_string($key) && $key !== '') {
+                $tokens[] = $key;
+            }
+            if (is_string($value) && $value !== '') {
+                $tokens[] = $value;
+            }
+        }
+
+        return array_values(array_unique(array_map('trim', $tokens)));
     }
 
     /**
