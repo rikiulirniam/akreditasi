@@ -13,6 +13,7 @@ use App\Models\Rubrik;
 use App\Models\Subkriteria;
 use App\Models\TemplateNarasiIndikator;
 use App\Models\VersiInstrumen;
+use App\Services\Narration\NarrationIndikatorService;
 use Illuminate\Database\Seeder;
 use RuntimeException;
 
@@ -1452,10 +1453,15 @@ class SarjanaLamInfokomSeeder extends Seeder
                 );
             }
 
+            // Resolver narasi mencari kategori semantik per butir (dosen, pkm,
+            // publikasi, suplemen, ...), bukan kategori automasi generik.
+            $kategoriNarasi = app(NarrationIndikatorService::class)
+                ->kategoriDataFor($indikator, $kategori);
+
             TemplateNarasiIndikator::firstOrCreate(
                 [
                     'id_indikator' => $indikator->id,
-                    'kategori_data' => $kategori,
+                    'kategori_data' => $kategoriNarasi,
                 ],
                 [
                     'nama_template' => 'Template butir '.$row['kode'],
