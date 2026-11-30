@@ -197,6 +197,7 @@ Route::prefix('v1')->middleware('jwt.auth')->group(function () {
         Route::get('projects/{id}/indicators/{indicatorId}/auto-evidence', [DashboardProgressController::class, 'showIndicatorAutoEvidence']);
         // Evidence PIC: dosen hanya jika PJ/PIC butir ini (dicek di controller).
         Route::put('projects/{id}/indicators/{indicatorId}/evidence', [DashboardProgressController::class, 'storeEvidence']);
+        Route::delete('projects/{id}/indicators/{indicatorId}/evidence/{evidenceId}', [DashboardProgressController::class, 'destroyEvidence']);
         Route::get('projects/{id}/scoring-simulation', [ProjectAkreditasiController::class, 'scoringSimulation']);
     });
 
@@ -226,7 +227,7 @@ Route::prefix('v1')->middleware('jwt.auth')->group(function () {
     Route::put('projects/{id}/subkriteria/{subkriteriaId}/narasi', [NarasiSubkriteriaController::class, 'store'])
         ->middleware('role:administrator,kaprodi,dosen');
 
-    // PUT narasi indikator hanya menerima narasi_pic/link_evidence/catatan_revisi;
+    // PUT narasi indikator menerima narasi_pic, evidences[]/link_evidence, dan catatan_revisi;
     // controller membatasi dosen pada mapping PJ/PIC dan menolak kalimat_otomatis (409).
     Route::put('projects/{id}/indicators/{indicatorId}/narasi', [NarasiIndikatorController::class, 'store'])
         ->middleware('role:administrator,kaprodi,dosen');

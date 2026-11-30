@@ -664,8 +664,8 @@ class AkreditasiDocs
     )]
     #[OA\Put(
         path: '/projects/{id}/indicators/{indicatorId}/evidence',
-        summary: 'Mengunggah / memperbarui link bukti dukung butir indikator',
-        description: 'Menyimpan link evidence Google Drive/dokumen untuk butir indikator project.',
+        summary: 'Menyimpan bukti dukung butir indikator',
+        description: 'Menerima evidences[] untuk beberapa tautan PIC atau link_evidence untuk kompatibilitas lama. Bukti API tidak ditimpa.',
         tags: ['Akreditasi - Project'],
         security: [['BearerAuth' => []]],
         parameters: [
@@ -675,16 +675,35 @@ class AkreditasiDocs
         requestBody: new OA\RequestBody(
             required: true,
             content: new OA\JsonContent(
-                required: ['link_evidence'],
                 properties: [
+                    new OA\Property(property: 'evidences', type: 'array', items: new OA\Items(type: 'string'), example: ['https://drive.google.com/drive/folders/evidence-kriteria-1']),
                     new OA\Property(property: 'link_evidence', type: 'string', example: 'https://drive.google.com/drive/folders/evidence-kriteria-1'),
                 ]
             )
         ),
         responses: [
             new OA\Response(response: 200, description: 'Bukti indikator berhasil disimpan'),
+            new OA\Response(response: 403, description: 'Tidak memiliki hak menyimpan bukti PIC'),
             new OA\Response(response: 422, description: 'Validasi gagal'),
             new OA\Response(response: 404, description: 'Project atau indikator tidak ditemukan'),
+        ]
+    )]
+    #[OA\Delete(
+        path: '/projects/{id}/indicators/{indicatorId}/evidence/{evidenceId}',
+        summary: 'Menghapus satu bukti PIC pada indikator',
+        description: 'Bukti API/immutable ditolak dengan 409; bukti PIC lain tidak terpengaruh.',
+        tags: ['Akreditasi - Project'],
+        security: [['BearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'), description: 'ID Project'),
+            new OA\Parameter(name: 'indicatorId', in: 'path', required: true, schema: new OA\Schema(type: 'integer'), description: 'ID Indikator'),
+            new OA\Parameter(name: 'evidenceId', in: 'path', required: true, schema: new OA\Schema(type: 'integer'), description: 'ID Bukti PIC'),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'Bukti PIC berhasil dihapus'),
+            new OA\Response(response: 403, description: 'Tidak memiliki hak hapus bukti PIC'),
+            new OA\Response(response: 404, description: 'Project, indikator, atau bukti tidak ditemukan'),
+            new OA\Response(response: 409, description: 'Bukti otomatis bersifat immutable'),
         ]
     )]
     #[OA\Get(

@@ -11,6 +11,7 @@ use App\Models\NarasiIndikator;
 use App\Models\ProjectAkreditasi;
 use App\Models\ProjectIndicatorEvidence;
 use App\Models\TemplateNarasiIndikator;
+use App\Services\Akreditasi\IndicatorEvidenceService;
 use App\Services\Narration\NarrationIndikatorService;
 use App\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
@@ -25,6 +26,7 @@ class NarasiIndikatorController extends Controller
 
     public function __construct(
         protected NarrationIndikatorService $narrationService,
+        protected IndicatorEvidenceService $evidenceService,
     ) {}
 
     /**
@@ -76,7 +78,7 @@ class NarasiIndikatorController extends Controller
             }
         }
 
-        $evidencePayload = $this->evidencePayload($project->id, $indikator->id);
+        $evidencePayload = $this->evidenceService->payload($project->id, $indikator->id);
         $linkEvidencePic = $evidencePayload['pic'][0]['link_evidence'] ?? null;
         $hasBukti = $evidencePayload['api'] !== [] || $evidencePayload['pic'] !== [] || filled($linkEvidencePic);
 
@@ -117,7 +119,9 @@ class NarasiIndikatorController extends Controller
                 'persentase_kelengkapan_indikator' => $evaluasi['persentase_kelengkapan_indikator'],
                 'syarat_unggul_terpenuhi' => $evaluasi['syarat_unggul_terpenuhi'],
             ],
+            ...$evidencePayload,
             'evidence' => $evidencePayload,
+            'pic_evidences' => $evidencePayload['pic_evidences'],
             'link_evidence_pic' => $linkEvidencePic,
             'status_evidence' => $hasBukti ? 'Terunggah' : 'Belum Terunggah',
             'has_bukti' => $hasBukti,
@@ -161,7 +165,14 @@ class NarasiIndikatorController extends Controller
         $narasi->disunting_oleh = $this->actorName($request);
         $narasi->save();
 
-        if ($request->has('link_evidence')) {
+        if ($request->has('evidences')) {
+            $this->evidenceService->syncPicEvidences(
+                $project,
+                $indikator->id,
+                (array) $request->input('evidences'),
+                (int) ($request->user()?->getAuthIdentifier() ?? 0),
+            );
+        } elseif ($request->has('link_evidence')) {
             ProjectIndicatorEvidence::updateOrCreate(
                 [
                     'id_project' => $project->id,
@@ -176,6 +187,8 @@ class NarasiIndikatorController extends Controller
             );
         }
 
+        $evidencePayload = $this->evidenceService->payload($project->id, $indikator->id);
+
         return $this->successResponse([
             'id_narasi' => $narasi->id,
             'id_project' => $project->id,
@@ -188,45 +201,11 @@ class NarasiIndikatorController extends Controller
             'generated_at' => $narasi->generatedAtIso(),
             'catatan_revisi' => $narasi->catatan_revisi,
             'disunting_oleh' => $narasi->disunting_oleh,
+            ...$evidencePayload,
+            'evidence' => $evidencePayload,
+            'pic_evidences' => $evidencePayload['pic_evidences'],
+            'link_evidence_pic' => $evidencePayload['pic'][0]['link_evidence'] ?? null,
         ], 'Narasi PIC berhasil disimpan');
-    }
-
-    /**
-     * Ringkasan bukti API/PIC untuk kebutuhan frontend narasi.
-     *
-     * @return array{api: array<int, array<string, mixed>>, pic: array<int, array<string, mixed>>, auto: array<int, array<string, mixed>>, evidence: array<int, array<string, mixed>>}
-     */
-    private function evidencePayload(int $projectId, int $indicatorId): array
-    {
-        $rows = ProjectIndicatorEvidence::query()
-            ->where('id_project', $projectId)
-            ->where('id_indikator', $indicatorId)
-            ->get();
-
-        $format = static function (ProjectIndicatorEvidence $item): array {
-            return [
-                'id' => $item->id,
-                'sumber' => (string) ($item->sumber ?? ProjectIndicatorEvidence::SUMBER_PIC),
-                'link_evidence' => $item->link_evidence,
-                'endpoint' => $item->endpoint ?? [],
-                'api_snapshot' => $item->api_snapshot ?? [],
-                'idempotency_key' => $item->idempotency_key,
-                'is_immutable' => (bool) $item->is_immutable,
-                'generated_at' => $item->generatedAtIso(),
-                'refreshed_at' => $item->refreshedAtIso(),
-                'updated_at' => $item->updated_at?->toISOString(),
-            ];
-        };
-
-        $api = $rows->where('sumber', ProjectIndicatorEvidence::SUMBER_API)->map($format)->values()->all();
-        $pic = $rows->where('sumber', ProjectIndicatorEvidence::SUMBER_PIC)->map($format)->values()->all();
-
-        return [
-            'api' => $api,
-            'pic' => $pic,
-            'auto' => $api,
-            'evidence' => array_merge($api, $pic),
-        ];
     }
 
     /**

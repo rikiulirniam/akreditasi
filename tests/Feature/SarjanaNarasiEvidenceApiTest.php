@@ -240,6 +240,117 @@ class SarjanaNarasiEvidenceApiTest extends TestCase
     }
 
     /**
+     * Satu indikator bisa menyimpan banyak bukti PIC tanpa mengubah bukti API.
+     */
+    public function test_evidences_array_stores_many_pic_evidences(): void
+    {
+        $this->createNarasi('Kalimat otomatis yang dibekukan.', 'Narasi PIC.');
+        $api = $this->createApiEvidence(['data' => ['nama_program_studi' => 'S1 Informatika'], 'available' => true], 'sha256:api-awal');
+        $links = [
+            'https://drive.google.com/drive/bukti-1',
+            'https://drive.google.com/drive/bukti-2',
+            'https://drive.google.com/drive/bukti-3',
+        ];
+
+        $response = $this->withToken($this->kaprodiToken)
+            ->putJson($this->narasiPath(), [
+                'narasi_pic' => ' Narasi PIC dengan banyak bukti. ',
+                'evidences' => $links,
+                'link_evidence' => $links[0],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.narasi_pic', 'Narasi PIC dengan banyak bukti.')
+            ->assertJsonPath('data.link_evidence_pic', $links[0]);
+
+        $this->assertCount(3, $response->json('data.pic_evidences'));
+        $this->assertCount(1, $response->json('data.api'));
+        $this->assertCount(4, $response->json('data.evidences'));
+        foreach ($links as $index => $link) {
+            $this->assertSame($link, $response->json('data.pic_evidences.'.$index.'.link_evidence'));
+            $this->assertSame($index + 1, $response->json('data.pic_evidences.'.$index.'.urutan'));
+            $this->assertSame(self::USER_KAPRODI, $response->json('data.pic_evidences.'.$index.'.id_user'));
+            $this->assertDatabaseHas('project_indicator_evidence', [
+                'id_project' => $this->project->id,
+                'id_indikator' => $this->indikator->id,
+                'sumber' => ProjectIndicatorEvidence::SUMBER_PIC,
+                'link_evidence' => $link,
+                'urutan' => $index + 1,
+            ]);
+        }
+
+        $api->refresh();
+        $this->assertTrue($api->is_immutable);
+        $this->assertSame('sha256:api-awal', $api->response_digest);
+        $this->assertSame(1, ProjectIndicatorEvidence::query()->auto()->count());
+    }
+
+    /**
+     * Mengganti evidences mempertahankan baris lama yang masih dipakai;
+     * endpoint hapus hanya boleh menghapus bukti PIC, bukan bukti API.
+     */
+    public function test_replacing_and_deleting_pic_evidences_keeps_api_evidence_intact(): void
+    {
+        $api = $this->createApiEvidence(['data' => ['nama_program_studi' => 'S1 Informatika'], 'available' => true], 'sha256:api');
+        $keep = $this->createPicEvidence('https://drive.google.com/drive/dipertahankan');
+        $removed = $this->createPicEvidence('https://drive.google.com/drive/dihapus');
+
+        $response = $this->withToken($this->kaprodiToken)
+            ->putJson($this->narasiPath(), [
+                'narasi_pic' => 'Narasi PIC.',
+                'evidences' => [
+                    'https://drive.google.com/drive/dipertahankan',
+                    'https://drive.google.com/drive/baru-1',
+                    'https://drive.google.com/drive/baru-2',
+                ],
+            ])
+            ->assertOk();
+
+        $this->assertCount(3, $response->json('data.pic_evidences'));
+        $this->assertSame($keep->id, $response->json('data.pic_evidences.0.id'));
+        $this->assertDatabaseMissing('project_indicator_evidence', ['id' => $removed->id]);
+        $this->assertDatabaseHas('project_indicator_evidence', ['id' => $keep->id, 'urutan' => 1]);
+
+        $baru = ProjectIndicatorEvidence::query()
+            ->where('link_evidence', 'https://drive.google.com/drive/baru-1')
+            ->firstOrFail();
+        $deleteResponse = $this->withToken($this->kaprodiToken)
+            ->deleteJson('/api/v1/projects/'.$this->project->id.'/indicators/'.$this->indikator->id.'/evidence/'.$baru->id)
+            ->assertOk()
+            ->assertJsonPath('data.sumber', ProjectIndicatorEvidence::SUMBER_PIC);
+        $this->assertDatabaseMissing('project_indicator_evidence', ['id' => $baru->id]);
+        $this->assertCount(2, $deleteResponse->json('data.pic_evidences'));
+
+        $this->withToken($this->kaprodiToken)
+            ->deleteJson('/api/v1/projects/'.$this->project->id.'/indicators/'.$this->indikator->id.'/evidence/'.$api->id)
+            ->assertStatus(409);
+        $this->assertDatabaseHas('project_indicator_evidence', ['id' => $api->id, 'sumber' => ProjectIndicatorEvidence::SUMBER_API]);
+    }
+
+    /**
+     * Endpoint evidence menerima kumpulan tautan dan menolak evidences bukan array.
+     */
+    public function test_evidence_endpoint_accepts_many_links_and_rejects_invalid_array(): void
+    {
+        $this->withToken($this->kaprodiToken)
+            ->putJson($this->evidencePath(), [
+                'evidences' => [
+                    'https://drive.google.com/drive/evidence-a',
+                    'https://drive.google.com/drive/evidence-b',
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.sumber', ProjectIndicatorEvidence::SUMBER_PIC)
+            ->assertJsonCount(2, 'data.pic');
+
+        $this->withToken($this->kaprodiToken)
+            ->putJson($this->evidencePath(), ['evidences' => 'bukan-array'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['evidences']);
+
+        $this->assertSame(2, ProjectIndicatorEvidence::query()->pic()->count());
+    }
+
+    /**
      * Refresh hanya mengubah snapshot/digest/refreshed_at evidence API.
      */
     public function test_refresh_updates_only_api_evidence_snapshot_and_digest(): void

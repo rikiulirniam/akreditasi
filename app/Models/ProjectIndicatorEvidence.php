@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * Bukti indikator per project. Satu baris API dan satu baris PIC per indikator.
+ * Bukti indikator per project. Satu baris API immutable dan banyak baris PIC.
  */
 class ProjectIndicatorEvidence extends Model
 {
@@ -31,6 +31,9 @@ class ProjectIndicatorEvidence extends Model
         'generated_at',
         'refreshed_at',
         'is_immutable',
+        'judul',
+        'urutan',
+        'id_user',
     ];
 
     protected function casts(): array
@@ -44,6 +47,8 @@ class ProjectIndicatorEvidence extends Model
             'generated_at' => 'datetime',
             'refreshed_at' => 'datetime',
             'is_immutable' => 'boolean',
+            'urutan' => 'integer',
+            'id_user' => 'integer',
         ];
     }
 

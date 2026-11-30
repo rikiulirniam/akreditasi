@@ -15,6 +15,7 @@ use App\Models\SelfAssessment;
 use App\Models\VersiInstrumen;
 use App\Services\Akreditasi\AutoEvidenceAttachService;
 use App\Services\Akreditasi\DashboardMetricsService;
+use App\Services\Akreditasi\IndicatorEvidenceService;
 use App\Services\External\DosenApiService;
 use App\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
@@ -31,6 +32,7 @@ class DashboardProgressController extends Controller
     public function __construct(
         protected DashboardMetricsService $dashboardMetricsService,
         protected AutoEvidenceAttachService $autoEvidenceAttachService,
+        protected IndicatorEvidenceService $evidenceService,
     ) {}
 
     /**
@@ -442,11 +444,12 @@ class DashboardProgressController extends Controller
             return $this->errorResponse('Indikator tidak ditemukan pada project ini', null, 404);
         }
 
-        return $this->successResponse($this->evidencePayload($project->id, $indicatorId), 'Bukti indikator berhasil diambil');
+        return $this->successResponse($this->evidenceService->payload($project->id, $indicatorId), 'Bukti indikator berhasil diambil');
     }
 
     /**
-     * Menyimpan atau memperbarui tautan evidence PIC. Evidence API tidak pernah ditimpa.
+     * Menyimpan satu tautan PIC (kompatibilitas lama) atau mengganti seluruh
+     * kumpulan bukti PIC lewat evidences[]. Evidence API tidak pernah ditimpa.
      */
     public function storeEvidence(Request $request, int $id, int $indicatorId): JsonResponse
     {
@@ -464,23 +467,74 @@ class DashboardProgressController extends Controller
         }
 
         $validated = $request->validate([
-            'link_evidence' => ['required', 'string', 'max:2048'],
+            'link_evidence' => ['required_without:evidences', 'string', 'max:2048'],
+            'evidences' => ['required_without:link_evidence', 'array', 'max:20'],
+            'evidences.*' => ['string', 'max:2048'],
         ]);
 
-        $evidence = ProjectIndicatorEvidence::updateOrCreate(
-            [
-                'id_project' => $project->id,
-                'id_indikator' => $indicatorId,
-                'sumber' => ProjectIndicatorEvidence::SUMBER_PIC,
-            ],
-            [
-                'link_evidence' => $validated['link_evidence'],
-                'idempotency_key' => sprintf('pic:%d:%d', $project->id, $indicatorId),
-                'is_immutable' => false,
-            ]
-        );
+        if ($request->has('evidences')) {
+            $this->evidenceService->syncPicEvidences(
+                $project,
+                $indicatorId,
+                (array) $validated['evidences'],
+                (int) ($request->user()?->getAuthIdentifier() ?? 0),
+            );
+        } else {
+            ProjectIndicatorEvidence::updateOrCreate(
+                [
+                    'id_project' => $project->id,
+                    'id_indikator' => $indicatorId,
+                    'sumber' => ProjectIndicatorEvidence::SUMBER_PIC,
+                ],
+                [
+                    'link_evidence' => $validated['link_evidence'],
+                    'idempotency_key' => sprintf('pic:%d:%d', $project->id, $indicatorId),
+                    'is_immutable' => false,
+                ]
+            );
+        }
 
-        return $this->successResponse($evidence, 'Bukti PIC berhasil disimpan');
+        return $this->successResponse(
+            $this->evidenceService->payload($project->id, $indicatorId),
+            'Bukti PIC berhasil disimpan',
+        );
+    }
+
+    /**
+     * Menghapus satu bukti PIC. Bukti otomatis/immutable ditolak 409.
+     */
+    public function destroyEvidence(Request $request, int $id, int $indicatorId, int $evidenceId): JsonResponse
+    {
+        $project = ProjectAkreditasi::find($id);
+
+        if ($project === null) {
+            return $this->errorResponse('Project akreditasi tidak ditemukan', null, 404);
+        }
+        if (! $this->projectContainsIndicator($project, $indicatorId)) {
+            return $this->errorResponse('Indikator tidak ditemukan pada project ini', null, 404);
+        }
+        if (! $this->canWritePicEvidence($request, $project, $indicatorId)) {
+            return $this->errorResponse('Anda tidak memiliki hak menghapus bukti PIC untuk indikator ini', null, 403);
+        }
+
+        $target = ProjectIndicatorEvidence::query()
+            ->whereKey($evidenceId)
+            ->where('id_project', $project->id)
+            ->where('id_indikator', $indicatorId)
+            ->first();
+        if ($target === null) {
+            return $this->errorResponse('Bukti tidak ditemukan pada indikator ini', null, 404);
+        }
+        if ($target->sumber !== ProjectIndicatorEvidence::SUMBER_PIC || (bool) $target->is_immutable) {
+            return $this->errorResponse('Bukti otomatis bersifat immutable dan tidak dapat dihapus', null, 409);
+        }
+
+        $this->evidenceService->deletePicEvidence($project, $indicatorId, $evidenceId);
+
+        return $this->successResponse(
+            $this->evidenceService->payload($project->id, $indicatorId),
+            'Bukti PIC berhasil dihapus',
+        );
     }
 
     /**
@@ -498,7 +552,7 @@ class DashboardProgressController extends Controller
 
         return $this->successResponse(
             [
-                ...$this->evidencePayload($project->id, $indicatorId),
+                ...$this->evidenceService->payload($project->id, $indicatorId),
                 'read_only_for_pic' => true,
             ],
             'Evidence otomatis berhasil diambil',
@@ -586,56 +640,6 @@ class DashboardProgressController extends Controller
             ->forUser((int) ($user->id ?? $user->getAuthIdentifier()))
             ->assignedRoles()
             ->exists();
-    }
-
-    /**
-     * @return array{api: array<int, mixed>, pic: array<int, mixed>, auto: array<int, mixed>, evidence: array<int, mixed>, id: int|null, sumber: string|null, link_evidence: string|null, is_immutable: bool, updated_at: string|null}
-     */
-    private function evidencePayload(int $projectId, int $indicatorId): array
-    {
-        $evidence = ProjectIndicatorEvidence::query()
-            ->where('id_project', $projectId)
-            ->where('id_indikator', $indicatorId)
-            ->get();
-
-        $format = static function (ProjectIndicatorEvidence $item): array {
-            return [
-                'id' => $item->id,
-                'sumber' => $item->sumber,
-                'link_evidence' => $item->link_evidence,
-                'endpoint' => $item->endpoint ?? [],
-                'request_params' => $item->request_params ?? [],
-                'api_snapshot' => $item->api_snapshot ?? [],
-                'response_digest' => $item->response_digest,
-                'idempotency_key' => $item->idempotency_key,
-                'is_immutable' => (bool) $item->is_immutable,
-                'generated_at' => $item->generatedAtIso(),
-                'refreshed_at' => $item->refreshedAtIso(),
-                'updated_at' => $item->updated_at?->toISOString(),
-            ];
-        };
-
-        $api = $evidence->where('sumber', ProjectIndicatorEvidence::SUMBER_API)->map($format)->values()->all();
-        $pic = $evidence->where('sumber', ProjectIndicatorEvidence::SUMBER_PIC)->map($format)->values()->all();
-
-        // Baris PIC lama mungkin belum punya sumber; baca sebagai alias tanpa mengubah array pic/auto.
-        $legacyPic = $evidence
-            ->filter(static fn (ProjectIndicatorEvidence $item): bool => $item->sumber === null)
-            ->sortByDesc('id')
-            ->first();
-        $picAlias = $evidence->where('sumber', ProjectIndicatorEvidence::SUMBER_PIC)->sortByDesc('id')->first() ?? $legacyPic;
-
-        return [
-            'api' => $api,
-            'pic' => $pic,
-            'auto' => $api,
-            'evidence' => array_merge($api, $pic),
-            'id' => $picAlias?->id,
-            'sumber' => $picAlias !== null ? ProjectIndicatorEvidence::SUMBER_PIC : null,
-            'link_evidence' => $picAlias?->link_evidence,
-            'is_immutable' => (bool) $picAlias?->is_immutable,
-            'updated_at' => $picAlias?->updated_at?->toISOString(),
-        ];
     }
 
     /**

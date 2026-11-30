@@ -32,6 +32,8 @@ class StoreNarasiIndikatorRequest extends BaseApiRequest
             'is_locked' => ['prohibited'],
             'narasi_pic' => ['sometimes', 'nullable', 'string', 'max:10000'],
             'link_evidence' => ['sometimes', 'nullable', 'string', 'max:2048'],
+            'evidences' => ['sometimes', 'array', 'max:20'],
+            'evidences.*' => ['string', 'max:2048'],
             'catatan_revisi' => ['sometimes', 'nullable', 'string', 'max:1000'],
         ];
     }
@@ -45,6 +47,7 @@ class StoreNarasiIndikatorRequest extends BaseApiRequest
             $allowed = array_merge(self::IMMUTABLE_FIELDS, [
                 'narasi_pic',
                 'link_evidence',
+                'evidences',
                 'catatan_revisi',
             ]);
             $frameworkKeys = ['_method', '_token'];
