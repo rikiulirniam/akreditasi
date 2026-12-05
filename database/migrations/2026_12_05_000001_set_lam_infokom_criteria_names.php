@@ -48,7 +48,9 @@ return new class extends Migration
         foreach ($this->namaResmi as $kode => $nama) {
             DB::table('kriteria')
                 ->whereIn('id_instrumen', $instrumenIds)
-                ->where('kode_kriteria', $kode)
+                // Kode kriteria bertipe string; cast eksplisit mencegah MySQL
+                // membandingkan kolom varchar dengan integer (error pada kode 'A').
+                ->where('kode_kriteria', (string) $kode)
                 ->where(function ($query) use ($nama): void {
                     $query->whereNull('nama_kriteria')
                         ->orWhere('nama_kriteria', '<>', $nama);

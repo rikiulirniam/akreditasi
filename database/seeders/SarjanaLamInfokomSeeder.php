@@ -1394,6 +1394,9 @@ class SarjanaLamInfokomSeeder extends Seeder
 
         $kriteriaModels = [];
         foreach ($kriteriaNama as $kodeKriteria => $nama) {
+            // Kunci array numerik menjadi int di PHP; kolom kode_kriteria adalah
+            // string, jadi cast agar MySQL tidak membandingkan varchar dengan int.
+            $kodeKriteria = (string) $kodeKriteria;
             $namaResmi = self::NAMA_KRITERIA_RESMI[$kodeKriteria] ?? null;
 
             if ($namaResmi !== null) {
