@@ -320,6 +320,311 @@
                 }
             }
         },
+        "/projects/{id}/indicators": {
+            "get": {
+                "tags": [
+                    "Akreditasi - Project"
+                ],
+                "summary": "Daftar indikator/butir milik project untuk halaman penilaian",
+                "description": "Mengambil seluruh indikator dari instrumen yang melekat pada project (kombinasi versi, jenjang, dan jenis instrumen). Tiap entri menyertakan `perhitungan` spesifik indikator (mode auto/manual, formula, sumber_data, field_input, threshold, dan alasan). Hanya indikator pada project ini yang dikembalikan, diurutkan berdasarkan urutan_butir, kode_butir, lalu kode_indikator. Dapat dibaca oleh administrator, kaprodi, reviewer (fallback kompatibilitas), dan dosen.",
+                "operationId": "03e996d9501d3e34d42909439324f856",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "ID Project Akreditasi",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Daftar indikator project berhasil diambil",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "example": true
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "example": "Daftar indikator project berhasil diambil"
+                                        },
+                                        "data": {
+                                            "properties": {
+                                                "id_project": {
+                                                    "type": "integer",
+                                                    "example": 4
+                                                },
+                                                "id_instrumen": {
+                                                    "type": "integer",
+                                                    "example": 3,
+                                                    "nullable": true
+                                                },
+                                                "total": {
+                                                    "type": "integer",
+                                                    "example": 82
+                                                },
+                                                "indikator": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "integer",
+                                                                "example": 12
+                                                            },
+                                                            "id_indikator": {
+                                                                "description": "Alias id, dipakai sebagai indicatorId pada endpoint narasi/evidence/penilaian",
+                                                                "type": "integer",
+                                                                "example": 12
+                                                            },
+                                                            "kode_indikator": {
+                                                                "type": "string",
+                                                                "example": "IND-2.2.a"
+                                                            },
+                                                            "kode_butir": {
+                                                                "type": "string",
+                                                                "example": "2.2.a",
+                                                                "nullable": true
+                                                            },
+                                                            "deskripsi_indikator": {
+                                                                "type": "string",
+                                                                "example": "Rasio dosen tetap terhadap mahasiswa",
+                                                                "nullable": true
+                                                            },
+                                                            "elemen_penilaian": {
+                                                                "type": "string",
+                                                                "example": "Kualifikasi dan kecukupan dosen tetap",
+                                                                "nullable": true
+                                                            },
+                                                            "label": {
+                                                                "description": "Teks siap tampil: kode_butir/kode_indikator + elemen_penilaian (jika ada, else deskripsi_indikator)",
+                                                                "type": "string",
+                                                                "example": "2.2.a - Kualifikasi dan kecukupan dosen tetap"
+                                                            },
+                                                            "bobot": {
+                                                                "type": "number",
+                                                                "format": "float",
+                                                                "example": 4
+                                                            },
+                                                            "urutan_butir": {
+                                                                "type": "integer",
+                                                                "example": 7,
+                                                                "nullable": true
+                                                            },
+                                                            "kategori_automasi": {
+                                                                "type": "string",
+                                                                "example": "dosen",
+                                                                "nullable": true
+                                                            },
+                                                            "mode_skoring": {
+                                                                "type": "string",
+                                                                "example": "otomatis",
+                                                                "nullable": true
+                                                            },
+                                                            "syarat_unggul": {
+                                                                "type": "string",
+                                                                "example": "Memiliki minimal 5 dosen tetap homebase",
+                                                                "nullable": true
+                                                            },
+                                                            "sumber_data": {
+                                                                "type": "array",
+                                                                "items": {
+                                                                    "type": "string"
+                                                                },
+                                                                "example": [
+                                                                    "tridharma:/api/dosen"
+                                                                ]
+                                                            },
+                                                            "endpoint": {
+                                                                "type": "array",
+                                                                "items": {
+                                                                    "type": "string"
+                                                                },
+                                                                "example": []
+                                                            },
+                                                            "id_subkriteria": {
+                                                                "type": "integer",
+                                                                "example": 5
+                                                            },
+                                                            "kode_subkriteria": {
+                                                                "type": "string",
+                                                                "example": "C.2.2",
+                                                                "nullable": true
+                                                            },
+                                                            "nama_subkriteria": {
+                                                                "type": "string",
+                                                                "example": "Dosen tetap",
+                                                                "nullable": true
+                                                            },
+                                                            "id_kriteria": {
+                                                                "type": "integer",
+                                                                "example": 3,
+                                                                "nullable": true
+                                                            },
+                                                            "kode_kriteria": {
+                                                                "type": "string",
+                                                                "example": "C.2",
+                                                                "nullable": true
+                                                            },
+                                                            "nama_kriteria": {
+                                                                "type": "string",
+                                                                "example": "Relevansi Pendidikan",
+                                                                "nullable": true
+                                                            },
+                                                            "jumlah_aspek": {
+                                                                "type": "integer",
+                                                                "example": 2
+                                                            },
+                                                            "jumlah_rubrik": {
+                                                                "type": "integer",
+                                                                "example": 4
+                                                            },
+                                                            "perhitungan": {
+                                                                "description": "Rule perhitungan spesifik indikator. Dipilih dari kode_butir + elemen/deskripsi/metadata; manual bila tidak ada rule eksplisit.",
+                                                                "properties": {
+                                                                    "mode": {
+                                                                        "type": "string",
+                                                                        "example": "auto",
+                                                                        "enum": [
+                                                                            "auto",
+                                                                            "manual"
+                                                                        ]
+                                                                    },
+                                                                    "kategori": {
+                                                                        "type": "string",
+                                                                        "example": "otomatis",
+                                                                        "enum": [
+                                                                            "otomatis",
+                                                                            "manual"
+                                                                        ]
+                                                                    },
+                                                                    "status": {
+                                                                        "type": "string",
+                                                                        "example": "tersedia",
+                                                                        "enum": [
+                                                                            "tersedia",
+                                                                            "manual",
+                                                                            "rule_tidak_cocok"
+                                                                        ]
+                                                                    },
+                                                                    "rule": {
+                                                                        "type": "string",
+                                                                        "example": "dosen",
+                                                                        "nullable": true
+                                                                    },
+                                                                    "kode_rule": {
+                                                                        "type": "string",
+                                                                        "example": "2.2.A",
+                                                                        "nullable": true
+                                                                    },
+                                                                    "kode_butir": {
+                                                                        "type": "string",
+                                                                        "example": "2.2.A",
+                                                                        "nullable": true
+                                                                    },
+                                                                    "sumber_kode": {
+                                                                        "type": "string",
+                                                                        "example": "kode_butir",
+                                                                        "enum": [
+                                                                            "kode_butir",
+                                                                            "kode_indikator_fallback"
+                                                                        ]
+                                                                    },
+                                                                    "elemen_penilaian": {
+                                                                        "type": "string",
+                                                                        "example": "Rasio dosen tetap terhadap mahasiswa",
+                                                                        "nullable": true
+                                                                    },
+                                                                    "formula": {
+                                                                        "type": "string",
+                                                                        "example": "NA dosen = rata-rata skor(RMD, PDS3, PJLK)",
+                                                                        "nullable": true
+                                                                    },
+                                                                    "sumber_data": {
+                                                                        "type": "array",
+                                                                        "items": {
+                                                                            "type": "string"
+                                                                        },
+                                                                        "example": [
+                                                                            "Akademik (K1): /api/mahasiswa"
+                                                                        ]
+                                                                    },
+                                                                    "field_input": {
+                                                                        "type": "array",
+                                                                        "items": {
+                                                                            "type": "string"
+                                                                        },
+                                                                        "example": [
+                                                                            "rasio.total_dtps"
+                                                                        ]
+                                                                    },
+                                                                    "threshold": {
+                                                                        "type": "object",
+                                                                        "example": {
+                                                                            "skor_rubrik_minimum_unggul": 3
+                                                                        },
+                                                                        "nullable": true
+                                                                    },
+                                                                    "alasan": {
+                                                                        "type": "string",
+                                                                        "example": null,
+                                                                        "nullable": true
+                                                                    },
+                                                                    "catatan": {
+                                                                        "type": "string",
+                                                                        "example": null,
+                                                                        "nullable": true
+                                                                    },
+                                                                    "butuh_verifikasi_manual": {
+                                                                        "type": "boolean",
+                                                                        "example": false
+                                                                    },
+                                                                    "dapat_disimulasi": {
+                                                                        "type": "boolean",
+                                                                        "example": true
+                                                                    }
+                                                                },
+                                                                "type": "object"
+                                                            }
+                                                        },
+                                                        "type": "object"
+                                                    }
+                                                }
+                                            },
+                                            "type": "object"
+                                        },
+                                        "errors": {
+                                            "type": "null",
+                                            "example": null
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthenticated"
+                    },
+                    "403": {
+                        "description": "Akses ditolak (role tidak diizinkan)"
+                    },
+                    "404": {
+                        "description": "Project tidak ditemukan"
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
         "/projects/quick-create": {
             "post": {
                 "tags": [
@@ -803,6 +1108,34 @@
                                                     },
                                                     "type": "object"
                                                 },
+                                                "lulusan": {
+                                                    "description": "Ringkasan lulusan dari GET /api/lulusan/ringkasan; null bila belum tersedia",
+                                                    "properties": {
+                                                        "total": {
+                                                            "type": "integer",
+                                                            "example": 412,
+                                                            "nullable": true
+                                                        },
+                                                        "waktu_tunggu_bulan": {
+                                                            "type": "number",
+                                                            "example": 2.5,
+                                                            "nullable": true
+                                                        },
+                                                        "kesesuaian_bidang": {
+                                                            "example": "82%",
+                                                            "nullable": true
+                                                        },
+                                                        "bekerja": {
+                                                            "example": 78,
+                                                            "nullable": true
+                                                        },
+                                                        "tepat_waktu": {
+                                                            "example": 91,
+                                                            "nullable": true
+                                                        }
+                                                    },
+                                                    "type": "object"
+                                                },
                                                 "dosen": {
                                                     "description": "Profil DTPS dari API Dosen",
                                                     "type": "object"
@@ -860,14 +1193,235 @@
                 ]
             }
         },
+        "/narasi-templates/resolve": {
+            "get": {
+                "tags": [
+                    "Akreditasi - Project"
+                ],
+                "summary": "Mendapatkan template narasi untuk satu indikator",
+                "description": "Frontend memakai endpoint ini setelah memilih butir; tidak perlu dropdown template manual. Response menyertakan `perhitungan` per indikator agar halaman pengaturan narasi menampilkan formula yang tepat. Bila template belum ada, response tetap 200 dengan template=null dan fallback=true.",
+                "operationId": "2db53b6c687c7953179a14061446a493",
+                "parameters": [
+                    {
+                        "name": "id_indikator",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "id_project",
+                        "in": "query",
+                        "description": "Memastikan indikator berada pada instrumen project",
+                        "required": false,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Template indikator berhasil diresolusi",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "example": true
+                                        },
+                                        "data": {
+                                            "properties": {
+                                                "id_project": {
+                                                    "type": "integer",
+                                                    "nullable": true
+                                                },
+                                                "id_indikator": {
+                                                    "type": "integer"
+                                                },
+                                                "kode_butir": {
+                                                    "type": "string"
+                                                },
+                                                "kategori_data": {
+                                                    "type": "string"
+                                                },
+                                                "perhitungan": {
+                                                    "description": "Rule perhitungan indikator yang dipakai halaman pengaturan narasi. Berisi mode, formula, sumber_data, field_input, threshold, kategori, dan alasan bila manual/tidak cocok.",
+                                                    "properties": {
+                                                        "mode": {
+                                                            "type": "string",
+                                                            "example": "auto",
+                                                            "enum": [
+                                                                "auto",
+                                                                "manual"
+                                                            ]
+                                                        },
+                                                        "kategori": {
+                                                            "type": "string",
+                                                            "example": "otomatis",
+                                                            "enum": [
+                                                                "otomatis",
+                                                                "manual"
+                                                            ]
+                                                        },
+                                                        "status": {
+                                                            "type": "string",
+                                                            "example": "tersedia",
+                                                            "enum": [
+                                                                "tersedia",
+                                                                "manual",
+                                                                "rule_tidak_cocok"
+                                                            ]
+                                                        },
+                                                        "rule": {
+                                                            "type": "string",
+                                                            "example": "publikasi",
+                                                            "nullable": true
+                                                        },
+                                                        "kode_rule": {
+                                                            "type": "string",
+                                                            "example": "3.2.C",
+                                                            "nullable": true
+                                                        },
+                                                        "kode_butir": {
+                                                            "type": "string",
+                                                            "example": "3.2.C",
+                                                            "nullable": true
+                                                        },
+                                                        "sumber_kode": {
+                                                            "type": "string",
+                                                            "example": "kode_butir",
+                                                            "enum": [
+                                                                "kode_butir",
+                                                                "kode_indikator_fallback"
+                                                            ]
+                                                        },
+                                                        "elemen_penilaian": {
+                                                            "type": "string",
+                                                            "nullable": true
+                                                        },
+                                                        "formula": {
+                                                            "type": "string",
+                                                            "nullable": true
+                                                        },
+                                                        "sumber_data": {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "field_input": {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "threshold": {
+                                                            "type": "object",
+                                                            "nullable": true
+                                                        },
+                                                        "alasan": {
+                                                            "type": "string",
+                                                            "nullable": true
+                                                        },
+                                                        "catatan": {
+                                                            "type": "string",
+                                                            "nullable": true
+                                                        },
+                                                        "butuh_verifikasi_manual": {
+                                                            "type": "boolean",
+                                                            "example": false
+                                                        },
+                                                        "dapat_disimulasi": {
+                                                            "type": "boolean",
+                                                            "example": true
+                                                        }
+                                                    },
+                                                    "type": "object"
+                                                },
+                                                "template": {
+                                                    "type": "object",
+                                                    "nullable": true
+                                                },
+                                                "fallback": {
+                                                    "type": "boolean",
+                                                    "example": false
+                                                },
+                                                "alasan_fallback": {
+                                                    "type": "string",
+                                                    "nullable": true
+                                                },
+                                                "status_kalimat": {
+                                                    "type": "string",
+                                                    "example": "tersedia"
+                                                }
+                                            },
+                                            "type": "object"
+                                        },
+                                        "errors": {
+                                            "type": "null",
+                                            "example": null
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthenticated"
+                    },
+                    "404": {
+                        "description": "Indikator/project tidak ditemukan"
+                    },
+                    "422": {
+                        "description": "Validasi gagal"
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
         "/narasi-templates": {
             "get": {
                 "tags": [
                     "Akreditasi - Project"
                 ],
-                "summary": "Mendapatkan daftar template narasi",
+                "summary": "Mendapatkan daftar template narasi level indikator",
+                "description": "Gunakan id_indikator atau id_project agar frontend tidak perlu memilih template manual. Cocok untuk halaman pengaturan narasi Kaprodi: tiap entri menyertakan identitas butir, subkriteria, dan kriteria. Endpoint lama per subkriteria tersedia di /narasi-templates-subkriteria.",
                 "operationId": "df9f8770e1b5780bdd3c7cc7cbacefdb",
                 "parameters": [
+                    {
+                        "name": "id_indikator",
+                        "in": "query",
+                        "description": "Filter satu indikator/butir",
+                        "required": false,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "id_project",
+                        "in": "query",
+                        "description": "Filter indikator pada instrumen project",
+                        "required": false,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "kode_butir",
+                        "in": "query",
+                        "description": "Filter kode butir",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
                     {
                         "name": "kategori_data",
                         "in": "query",
@@ -910,23 +1464,28 @@
                                                         "type": "integer",
                                                         "example": 1
                                                     },
-                                                    "id_subkriteria": {
+                                                    "id_indikator": {
                                                         "type": "integer",
-                                                        "example": 12,
-                                                        "nullable": true
+                                                        "example": 12
                                                     },
                                                     "kategori_data": {
                                                         "type": "string",
-                                                        "example": "dosen"
+                                                        "example": "dosen",
+                                                        "nullable": true
                                                     },
                                                     "nama_template": {
                                                         "type": "string",
                                                         "example": "Template data dosen"
                                                     },
                                                     "template_tersedia": {
-                                                        "type": "string"
+                                                        "type": "string",
+                                                        "nullable": true
                                                     },
                                                     "template_tidak_tersedia": {
+                                                        "type": "string",
+                                                        "nullable": true
+                                                    },
+                                                    "template_kalimat_otomatis": {
                                                         "type": "string",
                                                         "nullable": true
                                                     },
@@ -942,6 +1501,18 @@
                                                             "type": "string"
                                                         }
                                                     },
+                                                    "aspek_mapping": {
+                                                        "type": "array",
+                                                        "items": {
+                                                            "type": "object"
+                                                        }
+                                                    },
+                                                    "endpoint": {
+                                                        "type": "array",
+                                                        "items": {
+                                                            "type": "string"
+                                                        }
+                                                    },
                                                     "prioritas": {
                                                         "type": "integer",
                                                         "example": 1
@@ -949,6 +1520,56 @@
                                                     "is_active": {
                                                         "type": "boolean",
                                                         "example": true
+                                                    },
+                                                    "indikator": {
+                                                        "description": "Identitas butir untuk halaman pengaturan narasi",
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "integer",
+                                                                "example": 12
+                                                            },
+                                                            "kode_indikator": {
+                                                                "type": "string",
+                                                                "example": "IND-2.2.A"
+                                                            },
+                                                            "kode_butir": {
+                                                                "type": "string",
+                                                                "example": "2.2.A",
+                                                                "nullable": true
+                                                            },
+                                                            "deskripsi_indikator": {
+                                                                "type": "string",
+                                                                "example": "Rasio dosen terhadap mahasiswa",
+                                                                "nullable": true
+                                                            },
+                                                            "nama_subkriteria": {
+                                                                "type": "string",
+                                                                "example": "Dosen tetap",
+                                                                "nullable": true
+                                                            },
+                                                            "kode_subkriteria": {
+                                                                "type": "string",
+                                                                "example": "C.2.2",
+                                                                "nullable": true
+                                                            },
+                                                            "nama_kriteria": {
+                                                                "type": "string",
+                                                                "example": "Relevansi Pendidikan",
+                                                                "nullable": true
+                                                            },
+                                                            "kode_kriteria": {
+                                                                "type": "string",
+                                                                "example": "C.2",
+                                                                "nullable": true
+                                                            },
+                                                            "bobot": {
+                                                                "type": "number",
+                                                                "format": "float",
+                                                                "example": 4
+                                                            }
+                                                        },
+                                                        "type": "object",
+                                                        "nullable": true
                                                     }
                                                 },
                                                 "type": "object"
@@ -986,20 +1607,19 @@
                         "application/json": {
                             "schema": {
                                 "required": [
-                                    "kategori_data",
-                                    "nama_template",
-                                    "template_tersedia"
+                                    "id_indikator",
+                                    "nama_template"
                                 ],
                                 "properties": {
-                                    "id_subkriteria": {
+                                    "id_indikator": {
                                         "type": "integer",
-                                        "example": 12,
-                                        "nullable": true
+                                        "example": 12
                                     },
                                     "kategori_data": {
                                         "type": "string",
                                         "example": "dosen",
-                                        "maxLength": 80
+                                        "nullable": true,
+                                        "maxLength": 100
                                     },
                                     "nama_template": {
                                         "type": "string",
@@ -1148,20 +1768,19 @@
                         "application/json": {
                             "schema": {
                                 "required": [
-                                    "kategori_data",
-                                    "nama_template",
-                                    "template_tersedia"
+                                    "id_indikator",
+                                    "nama_template"
                                 ],
                                 "properties": {
-                                    "id_subkriteria": {
+                                    "id_indikator": {
                                         "type": "integer",
-                                        "example": 12,
-                                        "nullable": true
+                                        "example": 12
                                     },
                                     "kategori_data": {
                                         "type": "string",
                                         "example": "dosen",
-                                        "maxLength": 80
+                                        "nullable": true,
+                                        "maxLength": 100
                                     },
                                     "nama_template": {
                                         "type": "string",
@@ -1446,8 +2065,8 @@
                 "tags": [
                     "Akreditasi - Project"
                 ],
-                "summary": "Mengunggah / memperbarui link bukti dukung butir indikator",
-                "description": "Menyimpan link evidence Google Drive/dokumen untuk butir indikator project.",
+                "summary": "Menyimpan bukti dukung butir indikator",
+                "description": "Menerima evidences[] untuk beberapa tautan PIC atau link_evidence untuk kompatibilitas lama. Bukti API tidak ditimpa.",
                 "operationId": "185d37cfb3a6f47c7566defcd0b45e66",
                 "parameters": [
                     {
@@ -1474,10 +2093,16 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "required": [
-                                    "link_evidence"
-                                ],
                                 "properties": {
+                                    "evidences": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "example": [
+                                            "https://drive.google.com/drive/folders/evidence-kriteria-1"
+                                        ]
+                                    },
                                     "link_evidence": {
                                         "type": "string",
                                         "example": "https://drive.google.com/drive/folders/evidence-kriteria-1"
@@ -1492,11 +2117,72 @@
                     "200": {
                         "description": "Bukti indikator berhasil disimpan"
                     },
+                    "403": {
+                        "description": "Tidak memiliki hak menyimpan bukti PIC"
+                    },
                     "422": {
                         "description": "Validasi gagal"
                     },
                     "404": {
                         "description": "Project atau indikator tidak ditemukan"
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/projects/{id}/indicators/{indicatorId}/evidence/{evidenceId}": {
+            "delete": {
+                "tags": [
+                    "Akreditasi - Project"
+                ],
+                "summary": "Menghapus satu bukti PIC pada indikator",
+                "description": "Bukti API/immutable ditolak dengan 409; bukti PIC lain tidak terpengaruh.",
+                "operationId": "9f7542c8e001981dc6462fdad021abb3",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "ID Project",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "indicatorId",
+                        "in": "path",
+                        "description": "ID Indikator",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "evidenceId",
+                        "in": "path",
+                        "description": "ID Bukti PIC",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Bukti PIC berhasil dihapus"
+                    },
+                    "403": {
+                        "description": "Tidak memiliki hak hapus bukti PIC"
+                    },
+                    "404": {
+                        "description": "Project, indikator, atau bukti tidak ditemukan"
+                    },
+                    "409": {
+                        "description": "Bukti otomatis bersifat immutable"
                     }
                 },
                 "security": [
@@ -2637,7 +3323,7 @@
                     "Akreditasi - Self Assessment"
                 ],
                 "summary": "Mendapatkan rekapitulasi penilaian review project akreditasi",
-                "description": "Menampilkan ringkasan total nilai terbobot, skor akhir, dan rincian butir yang sudah dinilai oleh Kaprodi/Administrator. Dapat diakses oleh ADMINISTRATOR, KAPRODI, dan DOSEN (role REVIEWER telah dinonaktifkan).",
+                "description": "Menampilkan ringkasan total nilai terbobot, skor akhir, dan rincian butir yang sudah dinilai secara manual oleh Kaprodi/Administrator. Total final hanya berasal dari penilaian manual; skor referensi API bersifat read-only dan tidak masuk total. Butir belum dinilai dikembalikan null dengan status belum_dinilai. Dapat diakses oleh ADMINISTRATOR, KAPRODI, dan DOSEN (role REVIEWER telah dinonaktifkan).",
                 "operationId": "96d6b07724e92615ec9dfdc3514e295e",
                 "parameters": [
                     {
@@ -2652,7 +3338,188 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Rekapitulasi review penilaian project berhasil diambil"
+                        "description": "Rekapitulasi review penilaian project berhasil diambil",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "example": true
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "example": "Rekapitulasi review penilaian project berhasil diambil"
+                                        },
+                                        "data": {
+                                            "properties": {
+                                                "project_id": {
+                                                    "type": "integer",
+                                                    "example": 4
+                                                },
+                                                "nama_project": {
+                                                    "type": "string",
+                                                    "example": "Akreditasi Sarjana Informatika 2026"
+                                                },
+                                                "total_skor": {
+                                                    "description": "Hanya jumlah skor manual.",
+                                                    "type": "number",
+                                                    "format": "float",
+                                                    "example": 362.5
+                                                },
+                                                "predikat": {
+                                                    "type": "string",
+                                                    "example": "Terakreditasi Unggul"
+                                                },
+                                                "sumber_skor_final": {
+                                                    "type": "string",
+                                                    "example": "manual"
+                                                },
+                                                "catatan_sumber_skor": {
+                                                    "type": "string",
+                                                    "example": "Total skor final hanya dijumlahkan dari penilaian manual (SelfAssessment). Skor referensi API bersifat read-only dan tidak pernah masuk total."
+                                                },
+                                                "is_simulated": {
+                                                    "description": "Selalu false untuk skor final.",
+                                                    "type": "boolean",
+                                                    "example": false
+                                                },
+                                                "detail_simulasi": {
+                                                    "description": "Dipertahankan untuk kompatibilitas; selalu kosong.",
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object"
+                                                    }
+                                                },
+                                                "detail_referensi_api": {
+                                                    "description": "Referensi skor API read-only, tidak masuk total.",
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object"
+                                                    }
+                                                },
+                                                "jumlah_total": {
+                                                    "type": "integer",
+                                                    "example": 82
+                                                },
+                                                "jumlah_dinilai": {
+                                                    "type": "integer",
+                                                    "example": 70
+                                                },
+                                                "jumlah_belum_dinilai": {
+                                                    "type": "integer",
+                                                    "example": 12
+                                                },
+                                                "persentase_kelengkapan": {
+                                                    "type": "number",
+                                                    "format": "float",
+                                                    "example": 85.37
+                                                },
+                                                "rincian_kriteria": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "properties": {
+                                                            "kode_kriteria": {
+                                                                "type": "string",
+                                                                "example": "2"
+                                                            },
+                                                            "nama_kriteria": {
+                                                                "type": "string",
+                                                                "example": "Relevansi Pendidikan"
+                                                            },
+                                                            "total_skor_terbobot": {
+                                                                "type": "number",
+                                                                "format": "float",
+                                                                "example": 80
+                                                            },
+                                                            "jumlah_indikator": {
+                                                                "type": "integer",
+                                                                "example": 20
+                                                            },
+                                                            "jumlah_dinilai": {
+                                                                "type": "integer",
+                                                                "example": 18
+                                                            },
+                                                            "jumlah_belum_dinilai": {
+                                                                "type": "integer",
+                                                                "example": 2
+                                                            },
+                                                            "indikator": {
+                                                                "type": "array",
+                                                                "items": {
+                                                                    "properties": {
+                                                                        "kode_indikator": {
+                                                                            "type": "string",
+                                                                            "example": "2.2.A"
+                                                                        },
+                                                                        "skor_rubrik": {
+                                                                            "type": "integer",
+                                                                            "example": null,
+                                                                            "nullable": true
+                                                                        },
+                                                                        "skor_terbobot": {
+                                                                            "type": "number",
+                                                                            "format": "float",
+                                                                            "example": null,
+                                                                            "nullable": true
+                                                                        },
+                                                                        "skor_manual": {
+                                                                            "type": "integer",
+                                                                            "example": null,
+                                                                            "nullable": true
+                                                                        },
+                                                                        "skor_referensi_api": {
+                                                                            "type": "number",
+                                                                            "format": "float",
+                                                                            "example": null,
+                                                                            "nullable": true
+                                                                        },
+                                                                        "sumber_skor": {
+                                                                            "type": "string",
+                                                                            "example": null,
+                                                                            "nullable": true
+                                                                        },
+                                                                        "status": {
+                                                                            "type": "string",
+                                                                            "example": "belum_dinilai",
+                                                                            "enum": [
+                                                                                "dinilai",
+                                                                                "belum_dinilai"
+                                                                            ]
+                                                                        },
+                                                                        "referensi_otomatis": {
+                                                                            "properties": {
+                                                                                "tersedia": {
+                                                                                    "type": "boolean",
+                                                                                    "example": true
+                                                                                },
+                                                                                "read_only": {
+                                                                                    "type": "boolean",
+                                                                                    "example": true
+                                                                                },
+                                                                                "masuk_total": {
+                                                                                    "type": "boolean",
+                                                                                    "example": false
+                                                                                }
+                                                                            },
+                                                                            "type": "object"
+                                                                        }
+                                                                    },
+                                                                    "type": "object"
+                                                                }
+                                                            }
+                                                        },
+                                                        "type": "object"
+                                                    }
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
                     },
                     "403": {
                         "description": "Akses ditolak (role REVIEWER dinonaktifkan)"
@@ -6102,8 +6969,8 @@
                 "tags": [
                     "Akreditasi - Project"
                 ],
-                "summary": "Mendapatkan hasil simulasi akreditasi",
-                "description": "Menghitung Nilai Akhir (total_na), predikat kelayakan, rekapitulasi skor per subkriteria, serta detail simulasi indikator non-data.",
+                "summary": "Mendapatkan hasil perhitungan skor akreditasi",
+                "description": "Menghitung Nilai Akhir (total_na), predikat kelayakan, dan rekapitulasi skor per subkriteria. Total hanya dijumlahkan dari penilaian manual; skor referensi API bersifat read-only dan tidak masuk total. Butir yang belum dinilai tidak memakai skor default.",
                 "operationId": "b15dc49ea24a305bfb59d91a304874d2",
                 "parameters": [
                     {
@@ -6184,6 +7051,17 @@
                                                     }
                                                 },
                                                 "is_simulated": {
+                                                    "description": "Selalu false: skor default simulasi tidak lagi masuk total final.",
+                                                    "type": "boolean",
+                                                    "example": false
+                                                },
+                                                "sumber_skor": {
+                                                    "description": "Sumber tunggal total_na: penilaian manual.",
+                                                    "type": "string",
+                                                    "example": "manual"
+                                                },
+                                                "skor_referensi_api_dimasukkan": {
+                                                    "description": "Menegaskan skor referensi API tidak dijumlahkan.",
                                                     "type": "boolean",
                                                     "example": false
                                                 },
@@ -6192,6 +7070,14 @@
                                                     "example": false
                                                 },
                                                 "detail_simulasi": {
+                                                    "description": "Dipertahankan untuk kompatibilitas; selalu kosong karena tidak ada skor default.",
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object"
+                                                    }
+                                                },
+                                                "detail_referensi_api": {
+                                                    "description": "Daftar butir ber-API sebagai referensi read-only, bukan komponen total.",
                                                     "type": "array",
                                                     "items": {
                                                         "properties": {
@@ -6201,19 +7087,53 @@
                                                             },
                                                             "kode_indikator": {
                                                                 "type": "string",
-                                                                "example": "E.1.1"
+                                                                "example": "6.2"
+                                                            },
+                                                            "kode_butir": {
+                                                                "type": "string",
+                                                                "example": "6.2",
+                                                                "nullable": true
                                                             },
                                                             "nama_indikator": {
                                                                 "type": "string",
-                                                                "example": "Penjaminan Mutu Tata Kelola"
+                                                                "example": "Kerjasama dengan DUDIKA"
                                                             },
-                                                            "skor_default": {
-                                                                "type": "integer",
-                                                                "example": 3
+                                                            "rule": {
+                                                                "type": "string",
+                                                                "example": "kerjasama",
+                                                                "nullable": true
+                                                            },
+                                                            "formula": {
+                                                                "type": "string",
+                                                                "nullable": true
+                                                            },
+                                                            "status_penilaian": {
+                                                                "type": "string",
+                                                                "example": "belum_dinilai",
+                                                                "enum": [
+                                                                    "dinilai_manual",
+                                                                    "belum_dinilai"
+                                                                ]
+                                                            },
+                                                            "skor_manual": {
+                                                                "type": "number",
+                                                                "format": "float",
+                                                                "example": null,
+                                                                "nullable": true
+                                                            },
+                                                            "skor_referensi_api": {
+                                                                "type": "number",
+                                                                "format": "float",
+                                                                "example": null,
+                                                                "nullable": true
+                                                            },
+                                                            "masuk_total": {
+                                                                "type": "boolean",
+                                                                "example": false
                                                             },
                                                             "keterangan": {
                                                                 "type": "string",
-                                                                "example": "Menggunakan skor default simulasi (indikator non-data)"
+                                                                "example": "Butir belum dinilai manual dan tidak memakai skor default; skor referensi API tidak dijumlahkan."
                                                             }
                                                         },
                                                         "type": "object"

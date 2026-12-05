@@ -6,6 +6,7 @@ use App\Models\Indikator;
 use App\Models\IndikatorAspek;
 use App\Models\Instrumen;
 use App\Models\Jenjang;
+use App\Models\Kriteria;
 use App\Models\TemplateNarasiIndikator;
 use Database\Seeders\SarjanaLamInfokomSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -55,5 +56,50 @@ class SarjanaInstrumentSeederTest extends TestCase
         $this->assertTrue(Instrumen::query()->where('id_jenjang', $jenjang->id)->exists());
         $this->assertSame(82, Indikator::query()->whereNotNull('kode_butir')->count());
         $this->assertSame(82, TemplateNarasiIndikator::query()->count());
+    }
+
+    public function test_nama_kriteria_resmi_untuk_kode_1_sampai_6_dan_a_b_tetap(): void
+    {
+        $this->seed(SarjanaLamInfokomSeeder::class);
+        $this->seed(SarjanaLamInfokomSeeder::class);
+
+        foreach (SarjanaLamInfokomSeeder::NAMA_KRITERIA_RESMI as $kode => $nama) {
+            $this->assertSame(
+                $nama,
+                Kriteria::query()->where('kode_kriteria', $kode)->value('nama_kriteria'),
+                'Nama kriteria '.$kode.' wajib sesuai nama resmi.',
+            );
+        }
+
+        $this->assertSame(
+            'Bagian A & B',
+            Kriteria::query()->where('kode_kriteria', 'A')->value('nama_kriteria'),
+        );
+        $this->assertSame(
+            'Bagian A & B',
+            Kriteria::query()->where('kode_kriteria', 'B')->value('nama_kriteria'),
+        );
+    }
+
+    public function test_migrasi_memperbaiki_nama_kriteria_lama_tanpa_menghapus_data(): void
+    {
+        $this->seed(SarjanaLamInfokomSeeder::class);
+
+        foreach (['1' => 'Kriteria 1', '2' => 'Kriteria 2', '3' => 'Kriteria 3', '4' => 'Kriteria 4', '5' => 'Kriteria 5', '6' => 'Kriteria 6'] as $kode => $namaLama) {
+            Kriteria::query()->where('kode_kriteria', $kode)->update(['nama_kriteria' => $namaLama]);
+        }
+
+        $jumlahKriteria = Kriteria::query()->count();
+        $migrasi = require database_path('migrations/2026_12_05_000001_set_lam_infokom_criteria_names.php');
+        $migrasi->up();
+
+        foreach (SarjanaLamInfokomSeeder::NAMA_KRITERIA_RESMI as $kode => $nama) {
+            $this->assertSame(
+                $nama,
+                Kriteria::query()->where('kode_kriteria', $kode)->value('nama_kriteria'),
+            );
+        }
+
+        $this->assertSame($jumlahKriteria, Kriteria::query()->count());
     }
 }

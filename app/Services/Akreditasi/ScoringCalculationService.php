@@ -66,7 +66,11 @@ class ScoringCalculationService
     public const BOBOT_TOTAL_MAKSIMAL = 400.0;
 
     /**
-     * Skor default untuk butir ber-API yang belum memiliki penilaian.
+     * Skor default simulasi historis.
+     *
+     * Konstanta ini dipertahankan untuk kompatibilitas, tetapi TIDAK boleh
+     * dipakai menghitung total final. Butir yang belum dinilai manual selalu
+     * menghasilkan null / "belum dinilai".
      */
     public const SKOR_DEFAULT_SIMULASI = 3;
 
@@ -326,8 +330,8 @@ class ScoringCalculationService
         $catatanReviewer = [];
         $tanggapanPenjelasanProdi = [];
 
-        $detailSimulasi = [];
-        $hasAnySimulated = false;
+        // Detail referensi API bersifat read-only; tidak pernah masuk total.
+        $detailReferensiApi = [];
 
         $kriteriaDIndikatorCount = 0;
         $kriteriaDMetCount = 0;
@@ -356,7 +360,6 @@ class ScoringCalculationService
                 $kodeIndikator = (string) $ind->kode_indikator;
                 $isSimulatable = $this->isSimulatableIndikator($ind);
                 $perhitungan = $this->calculationFor($ind);
-                $indIsSimulated = false;
 
                 $assessment = $assessments->get($ind->id);
                 $hasRubrik = $assessment !== null && $assessment->id_rubrik !== null && $assessment->rubrik !== null;
@@ -395,41 +398,35 @@ class ScoringCalculationService
                             $kriteriaDMetCount++;
                         }
                     }
-                } elseif ($isSimulatable) {
-                    // Butir ber-API yang belum dinilai: pakai skor default simulasi.
-                    $skorRubrik = self::SKOR_DEFAULT_SIMULASI;
-                    $skorTerbobot = $this->calculateItemScore($bobot, $skorRubrik);
-                    $status = 'simulasi';
-                    $indIsSimulated = true;
-                    $hasAnySimulated = true;
-
-                    $totalSkor += $skorTerbobot;
-                    $kriteriaSkorTerbobot += $skorTerbobot;
-
-                    if ($isKriteriaD) {
-                        $kriteriaDIndikatorCount++;
-                        if ($skorRubrik >= self::THRESHOLD_KRITERIA_D_MIN_SKOR) {
-                            $kriteriaDMetCount++;
-                        }
-                    }
-
-                    $detailSimulasi[] = [
-                        'id_indikator' => $ind->id,
-                        'kode_indikator' => $ind->kode_indikator,
-                        'kode_butir' => $this->indikatorKodeButir($ind),
-                        'nama_indikator' => $ind->deskripsi_indikator ?? $ind->kode_indikator,
-                        'skor_default' => self::SKOR_DEFAULT_SIMULASI,
-                        'keterangan' => 'Menggunakan skor default simulasi pada butir ber-API yang belum dinilai',
-                    ];
                 } else {
+                    // Butir tanpa penilaian manual TIDAK memakai skor default.
+                    // Skor tetap null dan tidak masuk total; data API hanya referensi.
                     $skorRubrik = null;
-                    $skorTerbobot = 0.0;
+                    $skorTerbobot = null;
                     $status = 'belum_dinilai';
 
                     // Butir belum dinilai pada Kriteria D dihitung gagal memenuhi threshold
                     if ($isKriteriaD) {
                         $kriteriaDIndikatorCount++;
                     }
+                }
+
+                if ($isSimulatable) {
+                    $detailReferensiApi[] = [
+                        'id_indikator' => $ind->id,
+                        'kode_indikator' => $ind->kode_indikator,
+                        'kode_butir' => $this->indikatorKodeButir($ind),
+                        'nama_indikator' => $ind->deskripsi_indikator ?? $ind->kode_indikator,
+                        'rule' => $perhitungan['rule'] ?? null,
+                        'formula' => $perhitungan['formula'] ?? null,
+                        'status_penilaian' => $hasRubrik ? 'dinilai_manual' : 'belum_dinilai',
+                        'skor_manual' => $skorRubrik,
+                        'skor_referensi_api' => null,
+                        'masuk_total' => false,
+                        'keterangan' => $hasRubrik
+                            ? 'Skor manual dipakai; skor referensi API tidak dijumlahkan.'
+                            : 'Butir belum dinilai manual dan tidak memakai skor default; skor referensi API tidak dijumlahkan.',
+                    ];
                 }
 
                 // Catatan reviewer
@@ -467,8 +464,21 @@ class ScoringCalculationService
                     'id_rubrik' => $hasRubrik ? $assessment->id_rubrik : null,
                     'skor_rubrik' => $skorRubrik,
                     'skor_terbobot' => $skorTerbobot,
+                    'skor_manual' => $skorRubrik,
+                    'skor_referensi_api' => null,
+                    'sumber_skor' => $hasRubrik ? 'manual' : null,
                     'status' => $status,
-                    'is_simulated' => $indIsSimulated,
+                    'is_simulated' => false,
+                    'referensi_otomatis' => [
+                        'tersedia' => $isSimulatable,
+                        'read_only' => true,
+                        'masuk_total' => false,
+                        'rule' => $perhitungan['rule'] ?? null,
+                        'formula' => $perhitungan['formula'] ?? null,
+                        'keterangan' => $isSimulatable
+                            ? 'Skor referensi API hanya pembanding dan tidak masuk total final.'
+                            : 'Tidak ada rule otomatis; butir wajib dinilai manual.',
+                    ],
                     'perhitungan' => $perhitungan,
                     'catatan_reviewer' => $assessment?->catatan_reviewer,
                     'tanggapan_kaprodi' => $assessment?->tanggapan_kaprodi,
@@ -503,8 +513,13 @@ class ScoringCalculationService
             'status_project' => $project->status_project,
             'total_skor' => $totalSkorFinal,
             'predikat' => $predikat,
-            'is_simulated' => $hasAnySimulated,
-            'detail_simulasi' => $detailSimulasi,
+            'sumber_skor_final' => 'manual',
+            'catatan_sumber_skor' => 'Total skor final hanya dijumlahkan dari penilaian manual (SelfAssessment). Skor referensi API bersifat read-only dan tidak pernah masuk total.',
+            // Kunci lama dipertahankan untuk kompatibilitas klien; tidak ada lagi
+            // skor default yang disimulasikan ke total.
+            'is_simulated' => false,
+            'detail_simulasi' => [],
+            'detail_referensi_api' => $detailReferensiApi,
             'threshold_kriteria_d' => [
                 'kode_kriteria' => self::KRITERIA_D_CODE,
                 'terpenuhi' => $thresholdDMet,
@@ -931,9 +946,12 @@ class ScoringCalculationService
             'total_na' => (float) $summary['total_skor'],
             'predikat' => (string) $summary['predikat'],
             'skor_per_subkriteria' => $skorPerSubkriteria,
-            'is_simulated' => (bool) $summary['is_simulated'],
+            'sumber_skor' => 'manual',
+            'skor_referensi_api_dimasukkan' => false,
+            'is_simulated' => false,
             'minimum_not_met' => ! (bool) ($summary['threshold_kriteria_d']['terpenuhi'] ?? false),
-            'detail_simulasi' => $summary['detail_simulasi'],
+            'detail_simulasi' => [],
+            'detail_referensi_api' => $summary['detail_referensi_api'] ?? [],
         ];
     }
 

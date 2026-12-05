@@ -301,9 +301,10 @@ class ScoringFormulaLAMTest extends TestCase
     }
 
     /**
-     * Uji Kasus 6: Butir belum dinilai dihitung 0 pada total dan TIDAK masuk daftar butir di bawah target.
+     * Uji Kasus 6: Butir belum dinilai tidak menambah total (null) dan TIDAK
+     * masuk daftar butir di bawah target.
      */
-    public function test_unassessed_items_counted_as_zero_and_not_in_under_target_list(): void
+    public function test_unassessed_items_are_null_not_added_to_total_and_not_in_under_target_list(): void
     {
         [$project, $instrumen] = $this->createBaseProject();
 
@@ -323,11 +324,22 @@ class ScoringFormulaLAMTest extends TestCase
             ->getJson("/api/v1/projects/{$project->id}/review-summary");
 
         $response->assertStatus(200)
-            ->assertJsonPath('data.total_skor', 15) // 20 × (3/4) = 15.0; butir belum dinilai = 0.0
+            ->assertJsonPath('data.total_skor', 15) // 20 × (3/4) = 15.0; butir belum dinilai tidak menambah
             ->assertJsonPath('data.jumlah_total', 2)
             ->assertJsonPath('data.jumlah_dinilai', 1)
             ->assertJsonPath('data.jumlah_belum_dinilai', 1)
+            ->assertJsonPath('data.sumber_skor_final', 'manual')
             ->assertJsonPath('data.butir_di_bawah_target', []); // butir belum dinilai TIDAK boleh masuk ke list ini
+
+        $rincian = collect($response->json('data.rincian_kriteria'))
+            ->flatMap(fn (array $kriteria) => $kriteria['indikator'])
+            ->keyBy('kode_indikator');
+
+        $this->assertNull($rincian['IND-A.2']['skor_rubrik']);
+        $this->assertNull($rincian['IND-A.2']['skor_terbobot']);
+        $this->assertNull($rincian['IND-A.2']['skor_manual']);
+        $this->assertSame('belum_dinilai', $rincian['IND-A.2']['status']);
+        $this->assertNull($rincian['IND-A.2']['sumber_skor']);
     }
 
     /**
@@ -493,10 +505,10 @@ class ScoringFormulaLAMTest extends TestCase
     }
 
     /**
-     * Uji Kasus 11: butir ber-API yang belum dinilai memakai skor default simulasi;
-     * kode D4 statis tidak dipakai lagi sebagai penentu simulasi instrumen Sarjana.
+     * Uji Kasus 11: butir ber-API yang belum dinilai TIDAK memakai skor default.
+     * Total hanya berasal dari penilaian manual; skor API tetap referensi read-only.
      */
-    public function test_metadata_based_simulation_score_and_no_static_d4_code(): void
+    public function test_unassessed_api_indicator_never_uses_default_score_in_final_total(): void
     {
         [$project, $instrumen] = $this->createBaseProject();
 
@@ -509,7 +521,7 @@ class ScoringFormulaLAMTest extends TestCase
             'id_rubrik' => $rubrik4->id,
         ]);
 
-        // Butir ber-API belum dinilai (bobot 4.0 -> 4 × (3/4) = 3.0)
+        // Butir ber-API belum dinilai: default 3 (akan menjadi 3.0) TIDAK boleh dipakai.
         $butirDosen = $this->createIndikatorWithRubriks($instrumen, 'B', 'B.1', '2.2.A', 4.00);
         $butirDosen->update([
             'kode_butir' => '2.2.A',
@@ -530,11 +542,27 @@ class ScoringFormulaLAMTest extends TestCase
             ->getJson("/api/v1/projects/{$project->id}/review-summary");
 
         $response->assertStatus(200)
-            ->assertJsonPath('data.total_skor', 23)
-            ->assertJsonPath('data.is_simulated', true)
-            ->assertJsonCount(1, 'data.detail_simulasi')
-            ->assertJsonPath('data.detail_simulasi.0.kode_indikator', '2.2.A')
-            ->assertJsonPath('data.detail_simulasi.0.skor_default', 3);
+            ->assertJsonPath('data.total_skor', 20)
+            ->assertJsonPath('data.sumber_skor_final', 'manual')
+            ->assertJsonPath('data.is_simulated', false)
+            ->assertJsonCount(0, 'data.detail_simulasi')
+            ->assertJsonPath('data.detail_referensi_api.0.kode_indikator', '2.2.A')
+            ->assertJsonPath('data.detail_referensi_api.0.skor_referensi_api', null)
+            ->assertJsonPath('data.detail_referensi_api.0.masuk_total', false);
+
+        // Bukti eksplisit: total 23 (20 + default 3) tidak boleh muncul.
+        $this->assertNotEquals(23.0, (float) $response->json('data.total_skor'));
+
+        $rincian = collect($response->json('data.rincian_kriteria'))
+            ->flatMap(fn (array $kriteria) => $kriteria['indikator'])
+            ->keyBy('kode_indikator');
+
+        $this->assertNull($rincian['2.2.A']['skor_rubrik']);
+        $this->assertNull($rincian['2.2.A']['skor_terbobot']);
+        $this->assertNull($rincian['2.2.A']['skor_manual']);
+        $this->assertSame('belum_dinilai', $rincian['2.2.A']['status']);
+        $this->assertTrue($rincian['2.2.A']['referensi_otomatis']['tersedia']);
+        $this->assertFalse($rincian['2.2.A']['referensi_otomatis']['masuk_total']);
 
         $this->assertDatabaseCount('self_assessment', 1);
     }

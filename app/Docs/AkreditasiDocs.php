@@ -1094,14 +1094,76 @@ class AkreditasiDocs
     #[OA\Get(
         path: '/projects/{id}/review-summary',
         summary: 'Mendapatkan rekapitulasi penilaian review project akreditasi',
-        description: 'Menampilkan ringkasan total nilai terbobot, skor akhir, dan rincian butir yang sudah dinilai oleh Kaprodi/Administrator. Dapat diakses oleh ADMINISTRATOR, KAPRODI, dan DOSEN (role REVIEWER telah dinonaktifkan).',
+        description: 'Menampilkan ringkasan total nilai terbobot, skor akhir, dan rincian butir yang sudah dinilai secara manual oleh Kaprodi/Administrator. Total final hanya berasal dari penilaian manual; skor referensi API bersifat read-only dan tidak masuk total. Butir belum dinilai dikembalikan null dengan status belum_dinilai. Dapat diakses oleh ADMINISTRATOR, KAPRODI, dan DOSEN (role REVIEWER telah dinonaktifkan).',
         tags: ['Akreditasi - Self Assessment'],
         security: [['BearerAuth' => []]],
         parameters: [
             new OA\Parameter(name: 'id', in: 'path', required: true, schema: new OA\Schema(type: 'integer'), description: 'ID Project Akreditasi'),
         ],
         responses: [
-            new OA\Response(response: 200, description: 'Rekapitulasi review penilaian project berhasil diambil'),
+            new OA\Response(
+                response: 200,
+                description: 'Rekapitulasi review penilaian project berhasil diambil',
+                content: new OA\JsonContent(
+                    properties: [
+                        new OA\Property(property: 'success', type: 'boolean', example: true),
+                        new OA\Property(property: 'message', type: 'string', example: 'Rekapitulasi review penilaian project berhasil diambil'),
+                        new OA\Property(
+                            property: 'data',
+                            type: 'object',
+                            properties: [
+                                new OA\Property(property: 'project_id', type: 'integer', example: 4),
+                                new OA\Property(property: 'nama_project', type: 'string', example: 'Akreditasi Sarjana Informatika 2026'),
+                                new OA\Property(property: 'total_skor', type: 'number', format: 'float', example: 362.5, description: 'Hanya jumlah skor manual.'),
+                                new OA\Property(property: 'predikat', type: 'string', example: 'Terakreditasi Unggul'),
+                                new OA\Property(property: 'sumber_skor_final', type: 'string', example: 'manual'),
+                                new OA\Property(property: 'catatan_sumber_skor', type: 'string', example: 'Total skor final hanya dijumlahkan dari penilaian manual (SelfAssessment). Skor referensi API bersifat read-only dan tidak pernah masuk total.'),
+                                new OA\Property(property: 'is_simulated', type: 'boolean', example: false, description: 'Selalu false untuk skor final.'),
+                                new OA\Property(property: 'detail_simulasi', type: 'array', description: 'Dipertahankan untuk kompatibilitas; selalu kosong.', items: new OA\Items(type: 'object')),
+                                new OA\Property(property: 'detail_referensi_api', type: 'array', description: 'Referensi skor API read-only, tidak masuk total.', items: new OA\Items(type: 'object')),
+                                new OA\Property(property: 'jumlah_total', type: 'integer', example: 82),
+                                new OA\Property(property: 'jumlah_dinilai', type: 'integer', example: 70),
+                                new OA\Property(property: 'jumlah_belum_dinilai', type: 'integer', example: 12),
+                                new OA\Property(property: 'persentase_kelengkapan', type: 'number', format: 'float', example: 85.37),
+                                new OA\Property(
+                                    property: 'rincian_kriteria',
+                                    type: 'array',
+                                    items: new OA\Items(
+                                        properties: [
+                                            new OA\Property(property: 'kode_kriteria', type: 'string', example: '2'),
+                                            new OA\Property(property: 'nama_kriteria', type: 'string', example: 'Relevansi Pendidikan'),
+                                            new OA\Property(property: 'total_skor_terbobot', type: 'number', format: 'float', example: 80.0),
+                                            new OA\Property(property: 'jumlah_indikator', type: 'integer', example: 20),
+                                            new OA\Property(property: 'jumlah_dinilai', type: 'integer', example: 18),
+                                            new OA\Property(property: 'jumlah_belum_dinilai', type: 'integer', example: 2),
+                                            new OA\Property(
+                                                property: 'indikator',
+                                                type: 'array',
+                                                items: new OA\Items(
+                                                    properties: [
+                                                        new OA\Property(property: 'kode_indikator', type: 'string', example: '2.2.A'),
+                                                        new OA\Property(property: 'skor_rubrik', type: 'integer', nullable: true, example: null),
+                                                        new OA\Property(property: 'skor_terbobot', type: 'number', format: 'float', nullable: true, example: null),
+                                                        new OA\Property(property: 'skor_manual', type: 'integer', nullable: true, example: null),
+                                                        new OA\Property(property: 'skor_referensi_api', type: 'number', format: 'float', nullable: true, example: null),
+                                                        new OA\Property(property: 'sumber_skor', type: 'string', nullable: true, example: null),
+                                                        new OA\Property(property: 'status', type: 'string', enum: ['dinilai', 'belum_dinilai'], example: 'belum_dinilai'),
+                                                        new OA\Property(property: 'referensi_otomatis', type: 'object', properties: [
+                                                            new OA\Property(property: 'tersedia', type: 'boolean', example: true),
+                                                            new OA\Property(property: 'read_only', type: 'boolean', example: true),
+                                                            new OA\Property(property: 'masuk_total', type: 'boolean', example: false),
+                                                        ]),
+                                                    ]
+                                                )
+                                            ),
+                                        ]
+                                    )
+                                ),
+                            ]
+                        ),
+                    ]
+                )
+            ),
             new OA\Response(response: 403, description: 'Akses ditolak (role REVIEWER dinonaktifkan)'),
             new OA\Response(response: 404, description: 'Project tidak ditemukan'),
         ]

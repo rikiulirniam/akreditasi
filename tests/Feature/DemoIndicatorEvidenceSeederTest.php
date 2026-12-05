@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\Indikator;
 use App\Models\MappingTimAkreditasi;
 use App\Models\ProjectAkreditasi;
 use App\Models\ProjectIndicatorEvidence;
+use App\Services\Akreditasi\DashboardMetricsService;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\DemoIndicatorEvidenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -94,6 +96,47 @@ class DemoIndicatorEvidenceSeederTest extends TestCase
             'judul' => 'Bukti user yang tidak boleh berubah',
             'urutan' => 99,
         ]);
+    }
+
+    public function test_semua_indikator_demo_punya_bukti_dan_progres_mendekati_seratus_persen(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $project = $this->demoProject();
+        $metrics = app(DashboardMetricsService::class);
+        $instrument = $metrics->findProjectInstrument($project);
+
+        $this->assertNotNull($instrument);
+
+        $indicatorIds = Indikator::query()
+            ->forInstrument($instrument->id)
+            ->pluck('id');
+
+        $this->assertTrue($indicatorIds->isNotEmpty());
+
+        $perIndicator = ProjectIndicatorEvidence::query()
+            ->where('id_project', $project->id)
+            ->pic()
+            ->whereIn('id_indikator', $indicatorIds)
+            ->get()
+            ->groupBy('id_indikator');
+
+        $this->assertCount($indicatorIds->count(), $perIndicator, 'Setiap indikator demo wajib punya bukti PIC.');
+
+        foreach ($perIndicator as $indicatorId => $rows) {
+            $this->assertGreaterThanOrEqual(2, $rows->count(), 'Indikator '.$indicatorId.' minimal 2 bukti.');
+            $this->assertLessThanOrEqual(3, $rows->count(), 'Indikator '.$indicatorId.' maksimal 3 bukti demo.');
+            $this->assertTrue($rows->every(
+                fn (ProjectIndicatorEvidence $evidence): bool => str_starts_with((string) $evidence->link_evidence, 'https://drive.google.com/'),
+            ));
+        }
+
+        $progress = $metrics->getDashboardProgress($project);
+
+        $this->assertTrue($progress['instrument_found']);
+        $this->assertSame($indicatorIds->count(), $progress['total_indikator']);
+        $this->assertSame($indicatorIds->count(), $progress['indikator_terisi_bukti']);
+        $this->assertGreaterThanOrEqual(99.9, (float) $progress['progres_total_persen']);
     }
 
     private function demoProject(): ProjectAkreditasi

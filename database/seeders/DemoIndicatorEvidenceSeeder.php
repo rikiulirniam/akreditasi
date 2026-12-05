@@ -22,26 +22,6 @@ class DemoIndicatorEvidenceSeeder extends Seeder
 {
     private const LINKS_PER_INDICATOR = 3;
 
-    private const MAX_INDICATORS = 12;
-
-    /**
-     * Butir yang paling representatif untuk demo, dipakai bila project belum
-     * punya penugasan tim. Urutan ini bukan data rekaan: indikatornya tetap
-     * diambil dari instrumen milik project.
-     */
-    private const PREFERRED_CODES = [
-        '2.1.B',
-        '2.2.A',
-        '2.2.B',
-        '2.2.C',
-        '3.2.A',
-        '3.2.B',
-        '3.2.C',
-        '1.1.A',
-        '2.2.D',
-        '2.1.A',
-    ];
-
     public function run(): void
     {
         if (! Schema::hasTable('project_indicator_evidence')) {
@@ -88,6 +68,9 @@ class DemoIndicatorEvidenceSeeder extends Seeder
     }
 
     /**
+     * Seluruh indikator milik instrumen project demo. Tidak ada batas jumlah:
+     * demo harus memperlihatkan bukti untuk semua butir, bukan sebagian saja.
+     *
      * @return Collection<int, Indikator>
      */
     private function demoIndicators(ProjectAkreditasi $project)
@@ -102,34 +85,11 @@ class DemoIndicatorEvidenceSeeder extends Seeder
             return new Collection;
         }
 
-        $instrumentIndicators = Indikator::query()
+        return Indikator::query()
             ->whereHas('subkriteria.kriteria', fn ($query) => $query->where('id_instrumen', $instrument->id))
             ->orderByRaw('COALESCE(urutan_butir, 9999)')
-            ->orderBy('id');
-
-        $assignedIds = MappingTimAkreditasi::query()
-            ->forProject($project->id)
-            ->assignedRoles()
-            ->pluck('id_indikator')
-            ->all();
-
-        if ($assignedIds !== []) {
-            return (clone $instrumentIndicators)
-                ->whereIn('id', $assignedIds)
-                ->limit(self::MAX_INDICATORS)
-                ->get();
-        }
-
-        $preferred = (clone $instrumentIndicators)
-            ->whereIn('kode_butir', self::PREFERRED_CODES)
-            ->limit(self::MAX_INDICATORS)
+            ->orderBy('id')
             ->get();
-
-        if ($preferred->isNotEmpty()) {
-            return $preferred;
-        }
-
-        return $instrumentIndicators->limit(self::MAX_INDICATORS)->get();
     }
 
     /**

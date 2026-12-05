@@ -25,6 +25,20 @@ use RuntimeException;
  */
 class SarjanaLamInfokomSeeder extends Seeder
 {
+    /**
+     * Nama resmi kriteria LAM-INFOKOM 2.1 (kode A/B tidak diubah).
+     *
+     * @var array<string, string>
+     */
+    public const NAMA_KRITERIA_RESMI = [
+        '1' => 'Budaya Mutu',
+        '2' => 'Relevansi Pendidikan',
+        '3' => 'Relevansi Penelitian',
+        '4' => 'Relevansi PkM',
+        '5' => 'Akuntabilitas',
+        '6' => 'Diferensiasi Misi',
+    ];
+
     private const ROWS = [
         0 => [
             'no' => 1,
@@ -1380,6 +1394,22 @@ class SarjanaLamInfokomSeeder extends Seeder
 
         $kriteriaModels = [];
         foreach ($kriteriaNama as $kodeKriteria => $nama) {
+            $namaResmi = self::NAMA_KRITERIA_RESMI[$kodeKriteria] ?? null;
+
+            if ($namaResmi !== null) {
+                // Nama resmi kriteria 1-6 harus terkoreksi untuk baris lama,
+                // tanpa mengubah kode, relasi, atau data lain.
+                $kriteriaModels[$kodeKriteria] = Kriteria::updateOrCreate(
+                    [
+                        'id_instrumen' => $instrumen->id,
+                        'kode_kriteria' => $kodeKriteria,
+                    ],
+                    ['nama_kriteria' => $namaResmi],
+                );
+
+                continue;
+            }
+
             $kriteriaModels[$kodeKriteria] = Kriteria::firstOrCreate(
                 [
                     'id_instrumen' => $instrumen->id,

@@ -190,9 +190,10 @@ class ScoringResultTest extends TestCase
     }
 
     /**
-     * Test 3: is_simulated bernilai true ketika butir non-data berskor otomatis belum dinilai.
+     * Test 3: butir ber-API yang belum dinilai tidak memakai skor default 3.
+     * total_na hanya berasal dari penilaian manual; referensi API read-only.
      */
-    public function test_is_simulated_true_when_non_data_indicator_unassessed(): void
+    public function test_unassessed_auto_indicator_does_not_add_default_score(): void
     {
         [$project, $instrumen] = $this->createBaseProject();
         // Simulasi mengikuti metadata kategori_automasi + rule eksplisit, bukan kode D4 statis.
@@ -211,12 +212,28 @@ class ScoringResultTest extends TestCase
             ->getJson("/api/v1/projects/{$project->id}/scoring-result");
 
         $response->assertStatus(200)
-            ->assertJsonPath('data.is_simulated', true)
-            ->assertJsonPath('data.detail_simulasi.0.kode_indikator', '6.2')
-            ->assertJsonPath('data.detail_simulasi.0.skor_default', 3);
+            ->assertJsonPath('data.is_simulated', false)
+            ->assertJsonPath('data.sumber_skor', 'manual')
+            ->assertJsonPath('data.skor_referensi_api_dimasukkan', false)
+            ->assertJsonCount(0, 'data.detail_simulasi')
+            ->assertJsonPath('data.detail_referensi_api.0.kode_indikator', '6.2')
+            ->assertJsonPath('data.detail_referensi_api.0.skor_referensi_api', null);
 
-        // Skor 40.0 × (3/4) = 30.0
-        $this->assertEquals(30.0, (float) $response->json('data.total_na'));
+        // Tidak boleh ada 40.0 × (3/4) = 30.0 dari skor default.
+        $this->assertEquals(0.0, (float) $response->json('data.total_na'));
+        $this->assertNotEquals(30.0, (float) $response->json('data.total_na'));
+
+        $summary = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson("/api/v1/projects/{$project->id}/review-summary")
+            ->assertOk();
+
+        $rincian = collect($summary->json('data.rincian_kriteria'))
+            ->flatMap(fn (array $kriteria) => $kriteria['indikator'])
+            ->firstWhere('kode_indikator', '6.2');
+
+        $this->assertSame('belum_dinilai', $rincian['status']);
+        $this->assertNull($rincian['skor_terbobot']);
+        $this->assertNull($rincian['skor_manual']);
     }
 
     /**
