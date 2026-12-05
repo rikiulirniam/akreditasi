@@ -47,6 +47,15 @@ class SarjanaInstrumentSeederTest extends TestCase
         $this->assertSame(82, TemplateNarasiIndikator::query()->whereIn('id_indikator', $ids)->count());
     }
 
+    public function test_syarat_unggul_diambil_dari_descriptor_aspek_lama(): void
+    {
+        $this->seed(SarjanaLamInfokomSeeder::class);
+
+        $indikator = Indikator::query()->where('kode_butir', '2.1.D')->firstOrFail();
+
+        $this->assertStringContainsString('Memenuhi aspek 1 dan 2', (string) $indikator->syarat_unggul);
+    }
+
     public function test_seeder_idempotent_dan_menyiapkan_instrumen_sarjana(): void
     {
         $this->seed(SarjanaLamInfokomSeeder::class);

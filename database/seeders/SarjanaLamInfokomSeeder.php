@@ -1433,7 +1433,7 @@ class SarjanaLamInfokomSeeder extends Seeder
             );
 
             $kategori = $this->normalizeKategori($row['kategori']);
-            $syaratUnggul = $row['syarat'] !== '' ? $row['syarat'] : null;
+            $syaratUnggul = $this->extractSyaratUnggul($row);
             $indikator = Indikator::firstOrCreate(
                 [
                     'id_subkriteria' => $subkriteria->id,
@@ -1462,6 +1462,14 @@ class SarjanaLamInfokomSeeder extends Seeder
                     'mode_skoring' => $kategori === 'skor_otomatis' ? 'auto' : 'manual',
                 ],
             );
+
+            // Lengkapi metadata instrumen lama tanpa menimpa data penilaian pengguna.
+            if ($syaratUnggul !== null && trim((string) $indikator->syarat_unggul) === '') {
+                $indikator->update([
+                    'syarat_unggul' => $syaratUnggul,
+                    'deskripsi_4' => $syaratUnggul,
+                ]);
+            }
 
             foreach ($this->parseAspek($row, $syaratUnggul) as $aspek) {
                 $attributes = $aspek;
@@ -1596,6 +1604,28 @@ class SarjanaLamInfokomSeeder extends Seeder
         }
 
         return array_values(array_filter(array_map('trim', explode(';', $value)), static fn (string $item): bool => $item !== '' && $item !== '-'));
+    }
+
+    /**
+     * Ambil syarat unggul dari kolom khusus atau descriptor aspek lama.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private function extractSyaratUnggul(array $row): ?string
+    {
+        $syarat = trim((string) ($row['syarat'] ?? ''));
+        if ($syarat !== '') {
+            return $syarat;
+        }
+
+        $aspek = trim((string) ($row['aspek'] ?? ''));
+        if (preg_match('/Syarat\s+Unggul(?:\s*\([^)]*\))?\s*:\s*(.+)$/iu', $aspek, $matches) !== 1) {
+            return null;
+        }
+
+        $derived = trim(preg_replace('/\s+/u', ' ', $matches[1]) ?? $matches[1]);
+
+        return $derived !== '' ? $derived : null;
     }
 
     private function normalizeKategori(string $kategori): string
