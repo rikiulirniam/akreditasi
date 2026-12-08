@@ -26,7 +26,9 @@ class TestingProjectsSeederTest extends TestCase
             ->firstOrFail();
 
         $this->assertNotSame($penilaian->id, $manual->id);
-        $this->assertGreaterThan(0, $penilaian->selfAssessments()->count());
+        $this->assertSame(0, $penilaian->selfAssessments()->whereNotNull('skor_terbobot')->count());
+        $this->assertSame(82, $penilaian->mappingTim()->where('role', 'PIC')->count());
+        $this->assertSame(82, $penilaian->indikatorEvidences()->where('sumber', 'pic')->count());
         $this->assertSame(0, $manual->selfAssessments()->count());
         $this->assertSame(0, $manual->indikatorEvidences()->count());
         $this->assertSame(82, Indikator::query()->whereNotNull('kode_butir')->count());

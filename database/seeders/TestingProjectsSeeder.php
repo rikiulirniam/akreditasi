@@ -4,8 +4,9 @@ namespace Database\Seeders;
 
 use App\Models\Indikator;
 use App\Models\Instrumen;
+use App\Models\MappingTimAkreditasi;
 use App\Models\ProjectAkreditasi;
-use App\Models\Rubrik;
+use App\Models\ProjectIndicatorEvidence;
 use App\Models\SelfAssessment;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -14,10 +15,9 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Menyiapkan dua project terpisah untuk QA manual.
  *
- * Project penilaian memiliki beberapa skor contoh agar seluruh alur pemilihan
- * rubrik dapat diuji. Project pengisian manual sengaja tidak diberi narasi,
- * evidence, atau self-assessment lokal; data otomatis dapat di-attach melalui
- * endpoint auto-evidence setelah login dengan token API.
+ * Project penilaian memiliki PIC dan tautan bukti untuk setiap butir sehingga
+ * tinggal dinilai. Project pengisian manual sengaja tidak diberi narasi PIC,
+ * evidence PIC, atau penilaian; data API dapat di-attach melalui endpoint.
  */
 class TestingProjectsSeeder extends Seeder
 {
@@ -47,7 +47,7 @@ class TestingProjectsSeeder extends Seeder
             $this->projectAttributes($instrument, $idProdi),
         );
 
-        $this->seedAssessmentFixture($projectPenilaian, $instrument);
+        $this->seedAssessmentFixture($projectPenilaian, $instrument, $idProdi);
     }
 
     private function sarjanaInstrument(): ?Instrumen
@@ -82,39 +82,53 @@ class TestingProjectsSeeder extends Seeder
         ];
     }
 
-    private function seedAssessmentFixture(ProjectAkreditasi $project, Instrumen $instrument): void
+    private function seedAssessmentFixture(ProjectAkreditasi $project, Instrumen $instrument, int $idProdi): void
     {
         $indicators = Indikator::query()
             ->whereHas('subkriteria.kriteria', fn ($query) => $query->where('id_instrumen', $instrument->id))
             ->orderBy('urutan_butir')
             ->orderBy('id')
-            ->limit(4)
             ->get();
 
         foreach ($indicators->values() as $index => $indicator) {
-            $score = [4, 3, 2, 1][$index] ?? 4;
-            $rubrik = Rubrik::query()
-                ->where('id_indikator', $indicator->id)
-                ->where('skor', $score)
-                ->first();
-
-            if ($rubrik === null) {
-                continue;
-            }
-
-            SelfAssessment::updateOrCreate(
+            MappingTimAkreditasi::updateOrCreate(
                 [
                     'id_project' => $project->id,
                     'id_indikator' => $indicator->id,
+                    'role' => 'PIC',
                 ],
                 [
-                    'id_rubrik' => $rubrik->id,
-                    'skor_terbobot' => round((float) $indicator->bobot * $score, 2),
-                    'catatan_reviewer' => 'Data uji: alasan skor '.$score.' untuk verifikasi panel penilaian.',
-                    'tanggal_penilaian' => now(),
-                    'reviewer_id' => null,
+                    'id_user' => $idProdi,
+                ],
+            );
+
+            $slug = sprintf('test-penilaian-%d-%d', $project->id, $indicator->id);
+            ProjectIndicatorEvidence::firstOrCreate(
+                [
+                    'id_project' => $project->id,
+                    'id_indikator' => $indicator->id,
+                    'sumber' => ProjectIndicatorEvidence::SUMBER_PIC,
+                    'link_evidence' => 'https://example.com/evidence/'.$slug,
+                ],
+                [
+                    'judul' => 'Bukti uji - '.($indicator->kode_butir ?: $indicator->kode_indikator),
+                    'urutan' => 1,
+                    'id_user' => $idProdi,
+                    'idempotency_key' => 'test-penilaian:'.$project->id.':'.$indicator->id,
+                    'is_immutable' => false,
                 ],
             );
         }
+
+        // Bersihkan hanya fixture skor dari versi seeder sebelumnya.
+        SelfAssessment::query()
+            ->where('id_project', $project->id)
+            ->where('catatan_reviewer', 'like', 'Data uji: alasan skor %')
+            ->update([
+                'id_rubrik' => null,
+                'skor_terbobot' => null,
+                'catatan_reviewer' => null,
+                'tanggal_penilaian' => null,
+            ]);
     }
 }
